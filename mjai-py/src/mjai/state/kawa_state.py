@@ -1,0 +1,71 @@
+from dataclasses import dataclass, field
+
+from mjai.types.common import PlayerID
+from mjai.types.events import Event
+from mjai.types.tiles import Tile
+
+
+@dataclass
+class Kawa:
+    sutehai: list[Tile] = field(default_factory=list)
+    naki_index: list[int] = field(default_factory=list)
+    reach_index: int | None = None
+
+
+class KawaState:
+    def __init__(self) -> None:
+        self._kawas: list[Kawa] = [Kawa() for _ in range(4)]
+        self._remaining: int = 70
+        self._is_haitei_hotei: bool = False
+        self._reach_called: PlayerID | None = None
+        self._naki_calls: list[list[tuple[int, int, str]]] = [[] for _ in range(4)]
+
+    def handle(self, event: Event) -> None:
+        if event.type == "dahai":
+            self._kawas[event.actor].sutehai.append(event.pai)
+            if self._reach_called is not None:
+                self._kawas[event.actor].reach_index = (
+                    len(self._kawas[event.actor].sutehai) - 1
+                )
+            self._reach_called = None
+
+        elif event.type == "tsumo":
+            self._remaining -= 1
+
+        elif event.type in ("chi", "daiminkan", "pon"):
+            target = event.target
+            discard_seq = len(self._kawas[target].sutehai) - 1
+            self._kawas[target].naki_index.append(discard_seq)
+            self._naki_calls[target].append((discard_seq, event.actor, event.type))
+
+        elif event.type == "hora" and event.target != event.actor:
+            target = event.target
+            discard_seq = len(self._kawas[target].sutehai) - 1
+            self._naki_calls[target].append((discard_seq, event.actor, "ron"))
+
+        elif event.type == "reach":
+            self._reach_called = event.actor
+
+        elif event.type == "reach_accepted":
+            self._reach_called = None
+
+        if self._remaining == 0:
+            self._is_haitei_hotei = True
+
+    def get_kawas(self) -> list[Kawa]:
+        return self._kawas
+
+    def get_naki_calls(self, player_id: int) -> list[tuple[int, int, str]]:
+        return self._naki_calls[player_id]
+
+    @property
+    def reach_called(self) -> int | None:
+        return self._reach_called
+
+    @property
+    def remaining(self) -> int:
+        return self._remaining
+
+    @property
+    def is_haitei_hotei(self) -> bool:
+        return self._is_haitei_hotei

@@ -1,0 +1,38 @@
+# データ本体（大量ファイル）
+2026-tenho-logs/
+lake/
+
+# 外部リポジトリ（cloneのまま残す）
+tenhou-to-mjai/
+
+# ビルド成果物
+target/
+**/target/
+
+# Python
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.mypy_cache/
+**/.mypy_cache/
+.ruff_cache/
+**/.ruff_cache/
+.pytest_cache/
+**/.pytest_cache/
+*.egg-info/
+dist/
+
+# OS
+.DS_Store
+**/.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+
+# SQLite
+*.db
+*.db-wal
+*.db-shm

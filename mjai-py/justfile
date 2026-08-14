@@ -1,0 +1,28 @@
+default:
+    @just --list
+
+# Run all tests
+test:
+    uv run pytest tests/ -v
+
+# Run tests with coverage
+test-cov:
+    uv run pytest tests/ -v --cov=src/mjai --cov-report=term-missing
+
+# Run ruff linter
+lint:
+    uv run ruff check src/ tests/
+
+# Run ruff formatter check
+fmt-check:
+    uv run ruff format --check src/ tests/
+
+# Apply ruff formatter
+fmt:
+    uv run ruff format src/ tests/
+
+# Run all CI checks (lint + fmt + test)
+ci:
+    uv run ruff check src/ tests/
+    uv run ruff format --check src/ tests/
+    uv run pytest tests/ -v

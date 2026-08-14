@@ -1,0 +1,37 @@
+[project]
+name = "tsumolake"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "mjai-py[yaku]",
+    "pandera>=0.32.1",
+    "polars>=1.43.0",
+    "pyarrow>=25.0.0",
+    "tqdm>=4.70.0",
+]
+
+[dependency-groups]
+analysis = [
+    "jupyterlab>=4.6.2",
+    "matplotlib>=3.11.1",
+]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.15.22",
+]
+
+[tool.uv.workspace]
+members = ["mjai-py"]
+
+[tool.uv.sources]
+mjai-py = { workspace = true }
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]

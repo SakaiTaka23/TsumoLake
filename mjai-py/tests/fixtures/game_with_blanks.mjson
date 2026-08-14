@@ -1,0 +1,5 @@
+{"type":"start_game","names":["a","b","c","d"],"kyokuFirst":1,"akaFlag":false}
+
+{"type":"tsumo","actor":0,"pai":"1m"}
+{"type":"dahai","actor":0,"pai":"9p","tsumogiri":true}
+

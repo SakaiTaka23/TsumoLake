@@ -1,0 +1,348 @@
+"""TDD: Unit tests for state layer (ScoreState, KyokuState, DoraState, KawaState)."""
+
+from mjai.state.dora_state import DoraState
+from mjai.state.kawa_state import KawaState
+from mjai.state.kyoku_state import KyokuState
+from mjai.state.score_state import ScoreState
+from mjai.types.events import (
+    Chi,
+    Dahai,
+    Daiminkan,
+    Dora,
+    Hora,
+    Pon,
+    Reach,
+    ReachAccepted,
+    StartKyoku,
+    Tsumo,
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+_HAND13 = ("1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "1p", "2p", "3p", "4p")
+_TEHAIS = (_HAND13, _HAND13, _HAND13, _HAND13)
+
+
+def _make_start_kyoku(
+    *,
+    scores=(25000, 25000, 25000, 25000),
+    dora_marker="1m",
+    kyoku=1,
+    honba=0,
+    kyotaku=0,
+    oya=0,
+    bakaze="E",
+) -> StartKyoku:
+    return StartKyoku(
+        type="start_kyoku",
+        bakaze=bakaze,
+        doraMarker=dora_marker,
+        kyoku=kyoku,
+        honba=honba,
+        kyotaku=kyotaku,
+        oya=oya,
+        scores=scores,
+        tehais=_TEHAIS,
+    )
+
+
+def _reach_accepted(actor: int) -> ReachAccepted:
+    return ReachAccepted(type="reach_accepted", actor=actor)
+
+
+def _hora(actor: int, target: int, deltas: tuple[int, int, int, int]) -> Hora:
+    return Hora(type="hora", actor=actor, target=target, deltas=deltas, uraMarkers=[])
+
+
+def _pon(actor: int, target: int) -> Pon:
+    return Pon(type="pon", actor=actor, target=target, pai="1m", consumed=("1m", "1m"))
+
+
+def _chi(actor: int, target: int) -> Chi:
+    return Chi(type="chi", actor=actor, target=target, pai="3m", consumed=("1m", "2m"))
+
+
+def _daiminkan(actor: int, target: int) -> Daiminkan:
+    return Daiminkan(
+        type="daiminkan",
+        actor=actor,
+        target=target,
+        pai="1m",
+        consumed=("1m", "1m", "1m"),
+    )
+
+
+def _dora(dora_marker: str) -> Dora:
+    return Dora(type="dora", doraMarker=dora_marker)
+
+
+def _tsumo(actor: int, pai: str) -> Tsumo:
+    return Tsumo(type="tsumo", actor=actor, pai=pai)
+
+
+def _dahai(actor: int, pai: str) -> Dahai:
+    return Dahai(type="dahai", actor=actor, pai=pai, tsumogiri=False)
+
+
+def _reach(actor: int) -> Reach:
+    return Reach(type="reach", actor=actor)
+
+
+# ---------------------------------------------------------------------------
+# ScoreState
+# ---------------------------------------------------------------------------
+
+
+class TestScoreState:
+    def test_initial_scores(self):
+        start = _make_start_kyoku(scores=(30000, 20000, 25000, 25000))
+        ss = ScoreState(start)
+        assert ss.get() == (30000, 20000, 25000, 25000)
+
+    def test_reach_accepted_deducts_1000(self):
+        start = _make_start_kyoku(scores=(25000, 25000, 25000, 25000))
+        ss = ScoreState(start)
+        ss.handle(_reach_accepted(actor=0))
+        scores = ss.get()
+        assert scores[0] == 24000
+        # other players unaffected
+        assert scores[1] == 25000
+        assert scores[2] == 25000
+        assert scores[3] == 25000
+
+    def test_multiple_reach_accepted(self):
+        start = _make_start_kyoku(scores=(25000, 25000, 25000, 25000))
+        ss = ScoreState(start)
+        ss.handle(_reach_accepted(actor=0))
+        ss.handle(_reach_accepted(actor=2))
+        scores = ss.get()
+        assert scores[0] == 24000
+        assert scores[1] == 25000
+        assert scores[2] == 24000
+        assert scores[3] == 25000
+
+    def test_hora_deltas_not_applied_by_score_state(self):
+        """ScoreState does not apply hora deltas itself; that is process_game's job."""
+        start = _make_start_kyoku(scores=(25000, 25000, 25000, 25000))
+        ss = ScoreState(start)
+        ss.handle(_hora(actor=0, target=0, deltas=(8000, -2000, -3000, -3000)))
+        # ScoreState.handle ignores hora events
+        assert ss.get() == (25000, 25000, 25000, 25000)
+
+    def test_get_returns_tuple_of_4(self):
+        start = _make_start_kyoku()
+        ss = ScoreState(start)
+        result = ss.get()
+        assert isinstance(result, tuple)
+        assert len(result) == 4
+
+
+# ---------------------------------------------------------------------------
+# KyokuState
+# ---------------------------------------------------------------------------
+
+
+class TestKyokuState:
+    def test_reach_accepted_registers_reach_player(self):
+        start = _make_start_kyoku(kyotaku=0)
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=1))
+        assert len(ks.reach_players) == 1
+        assert ks.reach_players[0].player_id == 1
+
+    def test_reach_accepted_sets_ipatsu(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        assert ks.reach_players[0].is_ipatsu is True
+
+    def test_reach_accepted_increments_kyotaku(self):
+        start = _make_start_kyoku(kyotaku=0)
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        assert ks.kyotaku == 1
+
+    def test_pon_clears_ipatsu(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        ks.handle(_pon(actor=1, target=2))
+        assert ks.reach_players[0].is_ipatsu is False
+
+    def test_chi_clears_ipatsu(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        ks.handle(_chi(actor=1, target=0))
+        assert ks.reach_players[0].is_ipatsu is False
+
+    def test_daiminkan_clears_ipatsu(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=2))
+        ks.handle(_daiminkan(actor=1, target=0))
+        assert ks.reach_players[0].is_ipatsu is False
+
+    def test_hora_appended_to_hora_players(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_tsumo(actor=0, pai="1s"))
+        ks.handle(_hora(actor=0, target=0, deltas=(8000, -2000, -3000, -3000)))
+        assert len(ks.hora_players) == 1
+        hp = ks.hora_players[0]
+        assert hp.player_id == 0
+        assert hp.target_player_id == 0
+        assert hp.is_ron is False
+        assert hp.hora_tile == "1s"
+        assert hp.deltas == (8000, -2000, -3000, -3000)
+
+    def test_ron_is_detected(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_tsumo(actor=0, pai="1m"))
+        ks.handle(_dahai(actor=0, pai="1m"))
+        ks.handle(_hora(actor=1, target=0, deltas=(-8000, 8000, 0, 0)))
+        assert ks.hora_players[0].is_ron is True
+
+    def test_initial_hora_players_empty(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        assert ks.hora_players == []
+
+    def test_multiple_reach_players(self):
+        start = _make_start_kyoku(kyotaku=0)
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        ks.handle(_reach_accepted(actor=2))
+        assert len(ks.reach_players) == 2
+        assert ks.kyotaku == 2
+
+    def test_dahai_by_reach_player_clears_own_ipatsu(self):
+        start = _make_start_kyoku(oya=0)
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        # reach player discards after reach_accepted -> ipatsu should clear
+        ks.handle(_dahai(actor=0, pai="4p"))
+        assert ks.reach_players[0].is_ipatsu is False
+
+
+# ---------------------------------------------------------------------------
+# DoraState
+# ---------------------------------------------------------------------------
+
+
+class TestDoraState:
+    def test_initial_dora_marker_from_start_kyoku(self):
+        start = _make_start_kyoku(dora_marker="1m")
+        ds = DoraState(start)
+        assert ds.get() == ["1m"]
+
+    def test_initial_actual_dora(self):
+        start = _make_start_kyoku(dora_marker="1m")
+        ds = DoraState(start)
+        assert ds.get_actual_dora() == ["2m"]
+
+    def test_dora_event_adds_marker(self):
+        start = _make_start_kyoku(dora_marker="1m")
+        ds = DoraState(start)
+        ds.handle(_dora("3p"))
+        assert ds.get() == ["1m", "3p"]
+
+    def test_dora_event_adds_actual_dora(self):
+        start = _make_start_kyoku(dora_marker="1m")
+        ds = DoraState(start)
+        ds.handle(_dora("3p"))
+        # 3p -> actual dora is 4p
+        assert ds.get_actual_dora() == ["2m", "4p"]
+
+    def test_multiple_dora_events(self):
+        start = _make_start_kyoku(dora_marker="1m")
+        ds = DoraState(start)
+        ds.handle(_dora("5s"))
+        ds.handle(_dora("N"))
+        assert len(ds.get()) == 3
+        assert len(ds.get_actual_dora()) == 3
+
+    def test_non_dora_event_ignored(self):
+        start = _make_start_kyoku(dora_marker="1m")
+        ds = DoraState(start)
+        ds.handle(_tsumo(actor=0, pai="9s"))
+        assert ds.get() == ["1m"]
+
+    def test_wrap_around_suit(self):
+        # 9m -> actual dora is 1m
+        start = _make_start_kyoku(dora_marker="9m")
+        ds = DoraState(start)
+        assert ds.get_actual_dora() == ["1m"]
+
+    def test_wind_wrap_around(self):
+        # N (North) -> actual dora is E
+        start = _make_start_kyoku(dora_marker="N")
+        ds = DoraState(start)
+        assert ds.get_actual_dora() == ["E"]
+
+    def test_dragon_wrap_around(self):
+        # C (Chun) -> actual dora is P (Haku)
+        start = _make_start_kyoku(dora_marker="C")
+        ds = DoraState(start)
+        assert ds.get_actual_dora() == ["P"]
+
+
+# ---------------------------------------------------------------------------
+# KawaState
+# ---------------------------------------------------------------------------
+
+
+class TestKawaState:
+    def test_initial_remaining_70(self):
+        ks = KawaState()
+        assert ks.remaining == 70
+
+    def test_tsumo_decrements_remaining(self):
+        ks = KawaState()
+        ks.handle(_tsumo(actor=0, pai="1m"))
+        assert ks.remaining == 69
+
+    def test_multiple_tsumo_decrements(self):
+        ks = KawaState()
+        for i in range(5):
+            ks.handle(_tsumo(actor=i % 4, pai="1m"))
+        assert ks.remaining == 65
+
+    def test_not_haitei_hotei_initially(self):
+        ks = KawaState()
+        assert ks.is_haitei_hotei is False
+
+    def test_is_haitei_hotei_when_remaining_reaches_zero(self):
+        ks = KawaState()
+        for i in range(70):
+            ks.handle(_tsumo(actor=i % 4, pai="1m"))
+        assert ks.remaining == 0
+        assert ks.is_haitei_hotei is True
+
+    def test_dahai_does_not_change_remaining(self):
+        ks = KawaState()
+        ks.handle(_dahai(actor=0, pai="9m"))
+        assert ks.remaining == 70
+
+    def test_reach_event_does_not_decrement_remaining(self):
+        ks = KawaState()
+        ks.handle(_reach(actor=0))
+        assert ks.remaining == 70
+
+    def test_sutehai_recorded_on_dahai(self):
+        ks = KawaState()
+        ks.handle(_dahai(actor=0, pai="9m"))
+        ks.handle(_dahai(actor=0, pai="8p"))
+        kawas = ks.get_kawas()
+        assert kawas[0].sutehai == ["9m", "8p"]
+
+    def test_reach_index_set_after_dahai_following_reach(self):
+        ks = KawaState()
+        ks.handle(_reach(actor=0))
+        ks.handle(_dahai(actor=0, pai="4p"))
+        kawas = ks.get_kawas()
+        # first dahai after reach -> index 0
+        assert kawas[0].reach_index == 0

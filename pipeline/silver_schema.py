@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import pandera.polars as pa
+import polars as pl
+
+
+class GamesSchema(pa.DataFrameModel):
+    game_id: str = pa.Field(nullable=False)
+    source: str = pa.Field(nullable=False)
+    game_date: str = pa.Field(nullable=False)  # YYYYMMDD
+    year: int = pa.Field(nullable=False)
+    player_names: pl.List(pl.String) = pa.Field(nullable=False)
+    final_scores: pl.List(pl.Int64) = pa.Field(nullable=False)
+    final_ranks: pl.List(pl.Int64) = pa.Field(nullable=False)
+    num_kyoku: int = pa.Field(ge=0, nullable=False)
+    room_id: str = pa.Field(nullable=True)
+    aka_flag: bool = pa.Field(nullable=False)
+
+    class Config:
+        coerce = True
+
+
+class KyokuSchema(pa.DataFrameModel):
+    game_id: str = pa.Field(nullable=False)
+    source: str = pa.Field(nullable=False)
+    game_date: str = pa.Field(nullable=False)
+    year: int = pa.Field(nullable=False)
+    bakaze: str = pa.Field(nullable=False)
+    kyoku: int = pa.Field(ge=1, nullable=False)
+    honba: int = pa.Field(ge=0, nullable=False)
+    kyotaku: int = pa.Field(ge=0, nullable=False)
+    oya: int = pa.Field(ge=0, le=3, nullable=False)
+    scores_before: pl.List(pl.Int64) = pa.Field(nullable=False)
+    scores_after: pl.List(pl.Int64) = pa.Field(nullable=False)
+    is_hora: bool = pa.Field(nullable=False)
+    is_ryukyoku: bool = pa.Field(nullable=False)
+    dora_markers: pl.List(pl.String) = pa.Field(nullable=False)
+    junme_final: int = pa.Field(ge=0, nullable=False)
+    num_reach_players: int = pa.Field(ge=0, le=4, nullable=False)
+    reach_player_ids: pl.List(pl.Int64) = pa.Field(nullable=False)
+    num_kans: int = pa.Field(ge=0, nullable=False)
+    total_discards: int = pa.Field(ge=0, nullable=False)
+    deltas: pl.List(pl.Int64) = pa.Field(nullable=False)
+    hora_tile: str = pa.Field(nullable=True)
+    hora_is_ron: bool = pa.Field(nullable=True)
+    hora_winners: pl.List(pl.Int64) = pa.Field(nullable=False)
+    ura_dora_markers: pl.List(pl.String) = pa.Field(nullable=False)
+
+    class Config:
+        coerce = True
+
+
+class HoraSchema(pa.DataFrameModel):
+    game_id: str = pa.Field(nullable=False)
+    source: str = pa.Field(nullable=False)
+    game_date: str = pa.Field(nullable=False)
+    year: int = pa.Field(nullable=False)
+    bakaze: str = pa.Field(nullable=False)
+    kyoku: int = pa.Field(ge=1, nullable=False)
+    honba: int = pa.Field(ge=0, nullable=False)
+    actor: int = pa.Field(ge=0, le=3, nullable=False)
+    target: int = pa.Field(ge=0, le=3, nullable=True)
+    is_ron: bool = pa.Field(nullable=False)
+    hora_tile: str = pa.Field(nullable=True)
+    deltas: pl.List(pl.Int64) = pa.Field(nullable=False)
+    ura_dora: pl.List(pl.String) = pa.Field(nullable=False)
+    outcome_hora_han: int = pa.Field(nullable=True)
+    outcome_hora_fu: int = pa.Field(nullable=True)
+    outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=True)
+    outcome_hora_points: int = pa.Field(nullable=True)
+    outcome_hora_verified: bool = pa.Field(nullable=False)
+
+    class Config:
+        coerce = True

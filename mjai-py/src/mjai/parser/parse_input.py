@@ -1,7 +1,5 @@
-import gzip
 import json
-from pathlib import Path
-from typing import Annotated, Union
+from typing import Annotated
 
 from pydantic import Field, TypeAdapter
 
@@ -25,24 +23,22 @@ from ..types.events import (
 )
 
 Event = Annotated[
-    Union[
-        StartGame,
-        StartKyoku,
-        Tsumo,
-        Dahai,
-        Chi,
-        Pon,
-        Daiminkan,
-        Kakan,
-        Ankan,
-        Dora,
-        Reach,
-        ReachAccepted,
-        Hora,
-        Ryukyoku,
-        EndKyoku,
-        EndGame,
-    ],
+    StartGame
+    | StartKyoku
+    | Tsumo
+    | Dahai
+    | Chi
+    | Pon
+    | Daiminkan
+    | Kakan
+    | Ankan
+    | Dora
+    | Reach
+    | ReachAccepted
+    | Hora
+    | Ryukyoku
+    | EndKyoku
+    | EndGame,
     Field(discriminator="type"),
 ]
 
@@ -58,8 +54,3 @@ def parse_mjson_lines(text: str) -> list:
         data = json.loads(line)
         events.append(_adapter.validate_python(data))
     return events
-
-
-def parse_mjson_gz(path: Path) -> list:
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        return parse_mjson_lines(f.read())

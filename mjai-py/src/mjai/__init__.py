@@ -3,7 +3,7 @@ from .export.to_records import (
     game_to_hora_records,
     game_to_kyoku_records,
 )
-from .parser.parse_input import parse_mjson_gz, parse_mjson_lines
+from .parser.parse_input import parse_mjson_lines
 from .processor.models import GameResult, HoraInfo, KyokuResult
 from .processor.process_game import process_game
 from .types import (
@@ -33,7 +33,6 @@ from .types import (
 
 __all__ = [
     "parse_mjson_lines",
-    "parse_mjson_gz",
     "process_game",
     "game_to_kyoku_records",
     "game_to_hora_records",

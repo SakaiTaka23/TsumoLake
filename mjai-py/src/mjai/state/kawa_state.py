@@ -24,9 +24,7 @@ class KawaState:
         if event.type == "dahai":
             self._kawas[event.actor].sutehai.append(event.pai)
             if self._reach_called is not None:
-                self._kawas[event.actor].reach_index = (
-                    len(self._kawas[event.actor].sutehai) - 1
-                )
+                self._kawas[event.actor].reach_index = len(self._kawas[event.actor].sutehai) - 1
             self._reach_called = None
 
         elif event.type == "tsumo":

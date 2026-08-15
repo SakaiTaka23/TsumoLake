@@ -10,7 +10,13 @@ if TYPE_CHECKING:
     from ..types.events import Event
 
 try:
-    from mjai.yaku import HoraContext, YakuResult, build_hora_contexts, evaluate_hora, verify_against_deltas
+    from mjai.yaku import (
+        HoraContext,
+        YakuResult,
+        build_hora_contexts,
+        evaluate_hora,
+        verify_against_deltas,
+    )
 
     _yaku_available = True
 except ImportError:
@@ -339,9 +345,7 @@ def game_to_action_records(
                 row["outcome_hora_winners"] = list(outcome_hora_winners)
                 row["outcome_deltas"] = list(outcome_deltas)
                 a = row["actor"]
-                row["outcome_delta_actor"] = (
-                    outcome_deltas[a] if a is not None else None
-                )
+                row["outcome_delta_actor"] = outcome_deltas[a] if a is not None else None
 
             records.extend(kyoku_buf)
             state = None
@@ -395,18 +399,14 @@ def game_to_action_records(
 
             reach_player_ids = {rp.player_id for rp in ks.reach_players}
             reach_bitmask = sum(1 << pid for pid in reach_player_ids)
-            ipatsu_bitmask = sum(
-                1 << rp.player_id for rp in ks.reach_players if rp.is_ipatsu
-            )
+            ipatsu_bitmask = sum(1 << rp.player_id for rp in ks.reach_players if rp.is_ipatsu)
             actor_in_reach = bool(actor is not None and actor in reach_player_ids)
 
             actor_reach_index: int | None = None
             if actor is not None and kawas[actor].reach_index is not None:
                 actor_reach_index = kawas[actor].reach_index
 
-            is_tenchiho_actor: bool | None = (
-                ks.is_tenchiho[actor] if actor is not None else None
-            )
+            is_tenchiho_actor: bool | None = ks.is_tenchiho[actor] if actor is not None else None
 
             target: int | None = getattr(event, "target", None)
             pai: str | None = getattr(event, "pai", None)
@@ -426,11 +426,7 @@ def game_to_action_records(
             outcome_hora_verified: bool = False
 
             if event.type == "hora":
-                kyoku_hora_ctxs = (
-                    hora_contexts[kyoku_seq]
-                    if kyoku_seq < len(hora_contexts)
-                    else []
-                )
+                kyoku_hora_ctxs = hora_contexts[kyoku_seq] if kyoku_seq < len(hora_contexts) else []
                 ctx = (
                     kyoku_hora_ctxs[hora_index_in_kyoku]
                     if hora_index_in_kyoku < len(kyoku_hora_ctxs)

@@ -167,15 +167,11 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
         if needs_recalc:
             recalc = calculate_score(han, fu, ctx.is_oya, ctx.is_tsumo, ctx.honba)
             if ctx.is_tsumo:
-                hora_points = (
-                    recalc.pay_tsumo_oya if ctx.is_oya else recalc.pay_tsumo_ko
-                )
+                hora_points = recalc.pay_tsumo_oya if ctx.is_oya else recalc.pay_tsumo_ko
             else:
                 hora_points = recalc.pay_ron
         elif ctx.is_tsumo:
-            hora_points = (
-                win_result.tsumo_agari_oya if ctx.is_oya else win_result.tsumo_agari_ko
-            )
+            hora_points = win_result.tsumo_agari_oya if ctx.is_oya else win_result.tsumo_agari_ko
         else:
             hora_points = win_result.ron_agari
 
@@ -195,17 +191,13 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
         return YakuResult(None, None, [], None, False, False, str(exc))
 
 
-def verify_against_deltas(
-    ctx: HoraContext, result: YakuResult, actor_delta_gross: int
-) -> bool:
+def verify_against_deltas(ctx: HoraContext, result: YakuResult, actor_delta_gross: int) -> bool:
     if result.han is None or result.fu is None:
         return False
 
     try:
         observed = actor_delta_gross - 1000 * ctx.kyotaku
-        score = calculate_score(
-            result.han, result.fu, ctx.is_oya, ctx.is_tsumo, ctx.honba
-        )
+        score = calculate_score(result.han, result.fu, ctx.is_oya, ctx.is_tsumo, ctx.honba)
         return score.total == observed
     except (KeyboardInterrupt, SystemExit):
         raise

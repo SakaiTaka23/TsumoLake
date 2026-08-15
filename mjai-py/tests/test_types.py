@@ -51,9 +51,7 @@ def test_red_five_accepted_as_tile():
 
 def test_invalid_tile_rejected():
     with pytest.raises(ValidationError):
-        Dahai.model_validate(
-            {"type": "dahai", "actor": 0, "pai": "10m", "tsumogiri": False}
-        )
+        Dahai.model_validate({"type": "dahai", "actor": 0, "pai": "10m", "tsumogiri": False})
 
 
 def test_unknown_tile_rejected():
@@ -323,9 +321,7 @@ def test_dahai_missing_tsumogiri():
 
 def test_start_game_missing_names():
     with pytest.raises(ValidationError):
-        StartGame.model_validate(
-            {"type": "start_game", "kyokuFirst": 0, "akaFlag": True}
-        )
+        StartGame.model_validate({"type": "start_game", "kyokuFirst": 0, "akaFlag": True})
 
 
 def test_hora_missing_deltas():

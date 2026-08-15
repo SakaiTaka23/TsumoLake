@@ -177,8 +177,7 @@ def test_real_logs_match_rate():
             else:
                 if len(failures) < 5:
                     failures.append(
-                        f"{path.name} kyoku={kyoku_idx} "
-                        f"actor={actor} delta={hora_delta_gross}"
+                        f"{path.name} kyoku={kyoku_idx} actor={actor} delta={hora_delta_gross}"
                     )
 
     assert total_evaluated > 0, (
@@ -221,17 +220,13 @@ def test_fixture_rinshan():
         result = evaluate_hora(ctx)
         assert result is not None
         yaku_names = [y.name for y in result.yaku] if result.yaku else []
-        assert any(
-            "嶺上" in n for n in yaku_names
-        ), f"嶺上開花が役リストにない: {yaku_names}"
+        assert any("嶺上" in n for n in yaku_names), f"嶺上開花が役リストにない: {yaku_names}"
         break
     else:
         pytest.fail("rinshan_kahou.mjson に嶋上開花の和了局が見つからない")
 
 
-@pytest.mark.skip(
-    reason="fixture not yet created: tests/fixtures/haitei_mochizuki.mjson"
-)
+@pytest.mark.skip(reason="fixture not yet created: tests/fixtures/haitei_mochizuki.mjson")
 def test_fixture_haitei():
     """海底摸月の固定フィクスチャで evaluate_hora が正しく haitei を検出する。"""
     events = _load_events(HAITEI_FIXTURE)
@@ -250,9 +245,7 @@ def test_fixture_haitei():
         result = evaluate_hora(ctx)
         assert result is not None
         yaku_names = [y.name for y in result.yaku] if result.yaku else []
-        assert any(
-            "海底" in n for n in yaku_names
-        ), f"海底摸月が役リストにない: {yaku_names}"
+        assert any("海底" in n for n in yaku_names), f"海底摸月が役リストにない: {yaku_names}"
         break
     else:
         pytest.fail("haitei_mochizuki.mjson に海底摸月の和了局が見つからない")
@@ -277,9 +270,9 @@ def test_fixture_double_riichi():
         result = evaluate_hora(ctx)
         assert result is not None
         yaku_names = [y.name for y in result.yaku] if result.yaku else []
-        assert any(
-            "ダブル" in n or "W立直" in n or "ダブリー" in n for n in yaku_names
-        ), f"ダブルリーチが役リストにない: {yaku_names}"
+        assert any("ダブル" in n or "W立直" in n or "ダブリー" in n for n in yaku_names), (
+            f"ダブルリーチが役リストにない: {yaku_names}"
+        )
         break
     else:
         pytest.fail("double_riichi.mjson にダブルリーチの和了局が見つからない")

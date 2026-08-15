@@ -74,9 +74,7 @@ def _reach_accepted(actor: int) -> ReachAccepted:
 
 
 def _hora(actor: int, target: int, deltas: tuple[int, int, int, int], ura=()) -> Hora:
-    return Hora(
-        type="hora", actor=actor, target=target, deltas=deltas, uraMarkers=list(ura)
-    )
+    return Hora(type="hora", actor=actor, target=target, deltas=deltas, uraMarkers=list(ura))
 
 
 def _ryukyoku(deltas: tuple[int, int, int, int]) -> Ryukyoku:
@@ -515,9 +513,7 @@ class TestMultiKyokuOrdering:
             _tsumo(actor=1, pai="2s"),
             _hora(actor=1, target=1, deltas=(-1000, 4300, -1500, -1800)),
             _ek(),
-            _sk(
-                scores=(28000, 28300, 22000, 21700), kyoku=3, bakaze="E", honba=0, oya=2
-            ),
+            _sk(scores=(28000, 28300, 22000, 21700), kyoku=3, bakaze="E", honba=0, oya=2),
             _ryukyoku(deltas=(0, -1500, 1500, 0)),
             _ek(),
             _eg(),

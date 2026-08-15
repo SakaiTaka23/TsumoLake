@@ -25,9 +25,7 @@ _HAND13 = ("1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "1p", "2p", "3p
 _TEHAIS = (_HAND13, _HAND13, _HAND13, _HAND13)
 
 
-def _start_game(
-    names=("p0", "p1", "p2", "p3"), kyoku_first=0, aka_flag=True
-) -> StartGame:
+def _start_game(names=("p0", "p1", "p2", "p3"), kyoku_first=0, aka_flag=True) -> StartGame:
     return StartGame(
         type="start_game",
         names=names,
@@ -75,9 +73,7 @@ def _reach_accepted(actor: int) -> ReachAccepted:
     return ReachAccepted(type="reach_accepted", actor=actor)
 
 
-def _hora(
-    actor: int, target: int, deltas: tuple[int, int, int, int], ura_markers=()
-) -> Hora:
+def _hora(actor: int, target: int, deltas: tuple[int, int, int, int], ura_markers=()) -> Hora:
     return Hora(
         type="hora",
         actor=actor,
@@ -109,9 +105,7 @@ def make_tsumo_agari_events():
         _start_game(),
         _start_kyoku(scores=(25000, 25000, 25000, 25000), dora_marker="5m"),
         _tsumo(actor=0, pai="1s"),
-        _hora(
-            actor=0, target=0, deltas=(8000, -2000, -3000, -3000), ura_markers=["2m"]
-        ),
+        _hora(actor=0, target=0, deltas=(8000, -2000, -3000, -3000), ura_markers=["2m"]),
         _end_kyoku(),
         _end_game(),
     ]
@@ -128,9 +122,7 @@ def make_reach_hora_events():
         _dahai(actor=0, pai="4p"),
         _reach_accepted(actor=0),
         _tsumo(actor=0, pai="1s"),
-        _hora(
-            actor=0, target=0, deltas=(9000, -3000, -3000, -3000), ura_markers=["1m"]
-        ),
+        _hora(actor=0, target=0, deltas=(9000, -3000, -3000, -3000), ura_markers=["1m"]),
         _end_kyoku(),
         _end_game(),
     ]
@@ -149,9 +141,7 @@ def make_ryukyoku_events():
 def make_multi_kyoku_events():
     return [
         _start_game(),
-        _start_kyoku(
-            scores=(25000, 25000, 25000, 25000), dora_marker="5m", kyoku=1, oya=0
-        ),
+        _start_kyoku(scores=(25000, 25000, 25000, 25000), dora_marker="5m", kyoku=1, oya=0),
         _tsumo(actor=0, pai="1s"),
         _hora(actor=0, target=0, deltas=(4000, -1000, -1500, -1500)),
         _end_kyoku(),

@@ -117,8 +117,7 @@ class TehaiState:
                 (
                     i
                     for i, f in enumerate(hand.fuuros)
-                    if f.type == "pon"
-                    and (f.pai == event.pai or f.pai == event.consumed[0])
+                    if f.type == "pon" and (f.pai == event.pai or f.pai == event.consumed[0])
                 ),
                 None,
             )

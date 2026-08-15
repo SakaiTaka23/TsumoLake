@@ -10,10 +10,6 @@ dependencies = [
     "pyarrow>=25.0.0",
     "pydantic>=2.13.4",
     "tqdm>=4.70.0",
-]
-
-[project.optional-dependencies]
-yaku = [
     "riichienv>=0.4.8",
 ]
 
@@ -28,7 +24,7 @@ packages = ["src/mjai"]
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = [
-    "pytest>=9.1.1",
-    "pytest-cov>=7.1.0",
-]
+dev = ["pytest>=9.1.1", "pytest-cov>=7.1.0"]
+
+[tool.ruff]
+line-length = 100

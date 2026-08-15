@@ -72,9 +72,7 @@ def _reach_accepted(actor: int) -> ReachAccepted:
 
 
 def _hora(actor: int, target: int, deltas: tuple, ura=()) -> Hora:
-    return Hora(
-        type="hora", actor=actor, target=target, deltas=deltas, uraMarkers=list(ura)
-    )
+    return Hora(type="hora", actor=actor, target=target, deltas=deltas, uraMarkers=list(ura))
 
 
 def _ryukyoku(deltas: tuple) -> Ryukyoku:
@@ -252,9 +250,7 @@ class TestReachDiscardActorInReach:
         ]
         result = process_game(events)
         recs = game_to_action_records(result, events)
-        first_dahai = next(
-            r for r in recs if r["action_type"] == "dahai" and r["actor"] == 0
-        )
+        first_dahai = next(r for r in recs if r["action_type"] == "dahai" and r["actor"] == 0)
         assert first_dahai["actor_in_reach"] is False
 
 

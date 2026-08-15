@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-import riichienv.convert as cvt
+import riichienv.convert as cvt  # type: ignore[import-untyped]
 
 RED_TIDS: frozenset[int] = frozenset({16, 52, 88})
 

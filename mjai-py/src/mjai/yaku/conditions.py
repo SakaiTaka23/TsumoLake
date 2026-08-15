@@ -40,9 +40,7 @@ def _reach_flags(state: GameState, actor: int) -> tuple[bool, bool, bool]:
     return False, False, False
 
 
-def _hora_tile(
-    state: GameState, event: Any, previous_event: Any | None, is_tsumo: bool
-) -> str:
+def _hora_tile(state: GameState, event: Any, previous_event: Any | None, is_tsumo: bool) -> str:
     if is_tsumo:
         tile = state.tehai_state.get()[event.actor].tsumo
         if tile is not None:
@@ -60,11 +58,7 @@ def _build_context(
     live_wall_remaining: int,
 ) -> HoraContext:
     is_tsumo = event.actor == event.target
-    is_chankan = (
-        not is_tsumo
-        and previous_event is not None
-        and previous_event.type == "kakan"
-    )
+    is_chankan = not is_tsumo and previous_event is not None and previous_event.type == "kakan"
     is_riichi, is_double_riichi, is_ippatsu = _reach_flags(state, event.actor)
     hand = state.tehai_state.get()[event.actor]
 
@@ -121,9 +115,7 @@ def build_hora_contexts(events: Sequence[Any]) -> list[list[HoraContext]]:
             after_kan = True
 
         if event.type == "hora":
-            contexts[-1].append(
-                _build_context(state, event, previous_event, live_wall_remaining)
-            )
+            contexts[-1].append(_build_context(state, event, previous_event, live_wall_remaining))
 
         if event.type not in ("end_kyoku", "end_game", "start_game"):
             state.handle(event)

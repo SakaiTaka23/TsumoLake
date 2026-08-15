@@ -112,9 +112,7 @@ class TestActionRecords:
             ks = row["kyoku_seq"]
             by_kyoku.setdefault(ks, []).append(row["outcome_is_hora"])
         for ks, vals in by_kyoku.items():
-            assert len(set(vals)) == 1, (
-                f"kyoku_seq={ks} で outcome_is_hora が混在: {vals}"
-            )
+            assert len(set(vals)) == 1, f"kyoku_seq={ks} で outcome_is_hora が混在: {vals}"
 
     def test_dahai_actor_tehai_contains_tsumo(self, full_game):
         """dahai 行の actor_tehai はツモ牌を含む（handle 前スナップショット）。"""
@@ -209,10 +207,7 @@ class TestKawaRecords:
         """(game_id, kyoku_seq, player_id, discard_seq) が全行でユニーク。"""
         result, events = full_game
         records = game_to_kawa_records(result, events, game_id="gid")
-        pks = [
-            (r["game_id"], r["kyoku_seq"], r["player_id"], r["discard_seq"])
-            for r in records
-        ]
+        pks = [(r["game_id"], r["kyoku_seq"], r["player_id"], r["discard_seq"]) for r in records]
         assert len(pks) == len(set(pks)), "PK 重複あり"
 
     def test_discard_seq_consecutive_per_player_per_kyoku(self, full_game):
@@ -234,16 +229,10 @@ class TestKawaRecords:
         result, events = full_game
         records = game_to_kawa_records(result, events, game_id="gid")
         called_rows = [r for r in records if r["was_called"]]
-        assert called_rows, (
-            "was_called=True の行が存在しない（fixture に鳴きがあるはず）"
-        )
+        assert called_rows, "was_called=True の行が存在しない（fixture に鳴きがあるはず）"
         for row in called_rows:
-            assert row["called_by"] is not None, (
-                "was_called=True なのに called_by が None"
-            )
-            assert row["call_type"] is not None, (
-                "was_called=True なのに call_type が None"
-            )
+            assert row["called_by"] is not None, "was_called=True なのに called_by が None"
+            assert row["call_type"] is not None, "was_called=True なのに call_type が None"
 
     def test_event_seq_order_consistent_with_discard_order(self, full_game):
         """各プレイヤーの捨て牌は event_seq が discard_seq に対して単調増加。"""

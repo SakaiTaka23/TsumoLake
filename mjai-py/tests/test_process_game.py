@@ -200,7 +200,7 @@ _HANDS4 = f"[{_HAND13},{_HAND13},{_HAND13},{_HAND13}]"
 
 DOUBLE_RON = f"""\
 {{"type":"start_game","names":["p0","p1","p2","p3"],"kyokuFirst":0,"akaFlag":true}}
-{{"type":"start_kyoku","bakaze":"E","doraMarker":"5m","kyoku":7,"honba":0,"kyotaku":1,"oya":3,"scores":[41800,26300,37400,14500],"tehais":{_HANDS4}}}
+{{"type":"start_kyoku","bakaze":"E","doraMarker":"5m","kyoku":4,"honba":0,"kyotaku":1,"oya":3,"scores":[41800,26300,37400,14500],"tehais":{_HANDS4}}}
 {{"type":"reach","actor":0}}
 {{"type":"dahai","actor":0,"pai":"1p","tsumogiri":false}}
 {{"type":"reach_accepted","actor":0}}

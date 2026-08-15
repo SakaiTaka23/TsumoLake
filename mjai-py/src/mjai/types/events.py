@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -15,21 +15,19 @@ class StartGame(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+InitTehai = Annotated[tuple[Tile, ...], Field(min_length=13, max_length=13)]
+
+
 class StartKyoku(BaseModel):
     type: Literal["start_kyoku"]
     bakaze: BaKaze
     dora_marker: Tile = Field(alias="doraMarker")
-    kyoku: int
-    honba: int
-    kyotaku: int
+    kyoku: Annotated[int, Field(ge=1, le=4)]
+    honba: Annotated[int, Field(ge=0)]
+    kyotaku: Annotated[int, Field(ge=0)]
     oya: PlayerID
     scores: tuple[int, int, int, int]
-    tehais: tuple[
-        tuple[Tile, ...],
-        tuple[Tile, ...],
-        tuple[Tile, ...],
-        tuple[Tile, ...],
-    ]
+    tehais: tuple[InitTehai, InitTehai, InitTehai, InitTehai]
 
     model_config = {"populate_by_name": True}
 
@@ -125,23 +123,21 @@ class EndGame(BaseModel):
 
 
 Event = Annotated[
-    Union[
-        StartGame,
-        StartKyoku,
-        Tsumo,
-        Dahai,
-        Chi,
-        Pon,
-        Daiminkan,
-        Kakan,
-        Ankan,
-        Dora,
-        Reach,
-        ReachAccepted,
-        Hora,
-        Ryukyoku,
-        EndKyoku,
-        EndGame,
-    ],
+    StartGame
+    | StartKyoku
+    | Tsumo
+    | Dahai
+    | Chi
+    | Pon
+    | Daiminkan
+    | Kakan
+    | Ankan
+    | Dora
+    | Reach
+    | ReachAccepted
+    | Hora
+    | Ryukyoku
+    | EndKyoku
+    | EndGame,
     Field(discriminator="type"),
 ]

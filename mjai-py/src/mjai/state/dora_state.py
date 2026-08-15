@@ -1,4 +1,4 @@
-from mjai.types.events import Event, StartKyoku
+from mjai.types.events import Dora, Event, StartKyoku
 from mjai.types.tiles import Tile
 
 
@@ -36,7 +36,7 @@ class DoraState:
         self._actual_doras: list[Tile] = [calc_actual_dora(start.dora_marker)]
 
     def handle(self, event: Event) -> None:
-        if event.type == "dora":
+        if isinstance(event, Dora):
             self._dora_markers.append(event.dora_marker)
             self._actual_doras.append(calc_actual_dora(event.dora_marker))
 

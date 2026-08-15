@@ -1,7 +1,17 @@
 from dataclasses import dataclass, field
 
 from mjai.types.common import PlayerID
-from mjai.types.events import Event
+from mjai.types.events import (
+    Chi,
+    Dahai,
+    Daiminkan,
+    Event,
+    Hora,
+    Pon,
+    Reach,
+    ReachAccepted,
+    Tsumo,
+)
 from mjai.types.tiles import Tile
 
 
@@ -21,30 +31,30 @@ class KawaState:
         self._naki_calls: list[list[tuple[int, int, str]]] = [[] for _ in range(4)]
 
     def handle(self, event: Event) -> None:
-        if event.type == "dahai":
+        if isinstance(event, (Dahai)):
             self._kawas[event.actor].sutehai.append(event.pai)
             if self._reach_called is not None:
                 self._kawas[event.actor].reach_index = len(self._kawas[event.actor].sutehai) - 1
             self._reach_called = None
 
-        elif event.type == "tsumo":
+        elif isinstance(event, Tsumo):
             self._remaining -= 1
 
-        elif event.type in ("chi", "daiminkan", "pon"):
+        elif isinstance(event, (Chi, Daiminkan, Pon)):
             target = event.target
             discard_seq = len(self._kawas[target].sutehai) - 1
             self._kawas[target].naki_index.append(discard_seq)
             self._naki_calls[target].append((discard_seq, event.actor, event.type))
 
-        elif event.type == "hora" and event.target != event.actor:
+        elif isinstance(event, Hora) and event.target != event.actor:
             target = event.target
             discard_seq = len(self._kawas[target].sutehai) - 1
             self._naki_calls[target].append((discard_seq, event.actor, "ron"))
 
-        elif event.type == "reach":
+        elif isinstance(event, Reach):
             self._reach_called = event.actor
 
-        elif event.type == "reach_accepted":
+        elif isinstance(event, ReachAccepted):
             self._reach_called = None
 
         if self._remaining == 0:

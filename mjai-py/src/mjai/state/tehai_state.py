@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from mjai.types.events import Event, StartKyoku
+from mjai.types.events import Ankan, Chi, Dahai, Daiminkan, Event, Kakan, Pon, StartKyoku, Tsumo
 from mjai.types.internal import KakanFuuro
 from mjai.types.tiles import Tile
 
@@ -73,17 +73,17 @@ class TehaiState:
         ]
 
     def handle(self, event: Event) -> None:
-        if event.type == "tsumo":
+        if isinstance(event, Tsumo):
             self._hands[event.actor].tsumo = event.pai
 
-        elif event.type == "dahai":
+        elif isinstance(event, Dahai):
             hand = self._hands[event.actor]
             if hand.tsumo is not None:
                 hand.tehai.append(hand.tsumo)
                 hand.tsumo = None
             hand.tehai = sort_hand(remove_tehai(event.pai, hand.tehai))
 
-        elif event.type == "ankan":
+        elif isinstance(event, Ankan):
             hand = self._hands[event.actor]
             if hand.tsumo is not None and hand.tsumo in event.consumed:
                 hand.tehai.append(hand.tsumo)
@@ -92,32 +92,20 @@ class TehaiState:
                 hand.tehai = remove_tehai(tile, hand.tehai)
             hand.fuuros.append(event)
 
-        elif event.type == "chi":
+        elif isinstance(event, (Chi, Daiminkan, Pon)):
             hand = self._hands[event.actor]
             for tile in event.consumed:
                 hand.tehai = remove_tehai(tile, hand.tehai)
             hand.fuuros.append(event)
 
-        elif event.type == "daiminkan":
-            hand = self._hands[event.actor]
-            for tile in event.consumed:
-                hand.tehai = remove_tehai(tile, hand.tehai)
-            hand.fuuros.append(event)
-
-        elif event.type == "pon":
-            hand = self._hands[event.actor]
-            for tile in event.consumed:
-                hand.tehai = remove_tehai(tile, hand.tehai)
-            hand.fuuros.append(event)
-
-        elif event.type == "kakan":
+        elif isinstance(event, Kakan):
             hand = self._hands[event.actor]
             # find the source pon fuuro and replace with kakan
             source_pon_index = next(
                 (
                     i
                     for i, f in enumerate(hand.fuuros)
-                    if f.type == "pon" and (f.pai == event.pai or f.pai == event.consumed[0])
+                    if isinstance(f, Pon) and (f.pai == event.pai or f.pai == event.consumed[0])
                 ),
                 None,
             )

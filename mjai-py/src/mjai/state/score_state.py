@@ -1,4 +1,4 @@
-from mjai.types.events import Event, StartKyoku
+from mjai.types.events import Event, ReachAccepted, StartKyoku
 
 
 class ScoreState:
@@ -6,7 +6,7 @@ class ScoreState:
         self._scores: list[int] = list(start.scores)
 
     def handle(self, event: Event) -> None:
-        if event.type == "reach_accepted":
+        if isinstance(event, ReachAccepted):
             self._scores[event.actor] -= 1000
 
     def get(self) -> tuple[int, int, int, int]:

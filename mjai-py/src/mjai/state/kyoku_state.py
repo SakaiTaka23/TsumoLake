@@ -1,7 +1,19 @@
 from dataclasses import dataclass
 
 from mjai.types.common import PlayerID
-from mjai.types.events import Event, StartKyoku
+from mjai.types.events import (
+    Ankan,
+    Chi,
+    Dahai,
+    Daiminkan,
+    Event,
+    Hora,
+    Kakan,
+    Pon,
+    ReachAccepted,
+    StartKyoku,
+    Tsumo,
+)
 from mjai.types.tiles import Tile
 
 
@@ -40,7 +52,7 @@ class KyokuState:
         self._winds: list[str] = ["E", "S", "W", "N"]
 
     def handle(self, event: Event) -> None:
-        if event.type == "reach_accepted":
+        if isinstance(event, ReachAccepted):
             self.kyotaku += 1
             self.reach_players.append(
                 ReachPlayerInfo(
@@ -50,20 +62,20 @@ class KyokuState:
                 )
             )
 
-        elif event.type in ("ankan", "daiminkan", "chi", "kakan", "pon"):
+        elif isinstance(event, (Ankan, Daiminkan, Chi, Kakan, Pon)):
             self.is_tenchiho = [False, False, False, False]
             self._is_double_reach = [False, False, False, False]
             for rp in self.reach_players:
                 rp.is_ipatsu = False
 
-        elif event.type == "dahai" and event.actor == self.oya:
+        elif isinstance(event, Dahai) and event.actor == self.oya:
             self.junme += 1
 
-        if event.type in ("ankan", "daiminkan", "kakan"):
+        if isinstance(event, (Ankan, Daiminkan, Kakan)):
             self.is_chankan_rinshan = True
             self.kan_count += 1
 
-        if event.type == "dahai":
+        if isinstance(event, Dahai):
             self.is_chankan_rinshan = False
             self.is_tenchiho[event.actor] = False
             self._is_double_reach[event.actor] = False
@@ -72,13 +84,13 @@ class KyokuState:
                     rp.is_ipatsu = False
             self._last_pai = event.pai
 
-        if event.type == "tsumo":
+        if isinstance(event, Tsumo):
             self._last_pai = event.pai
 
-        if event.type == "kakan":
+        if isinstance(event, Kakan):
             self._last_pai = event.pai
 
-        if event.type == "hora":
+        if isinstance(event, Hora):
             self.hora_players.append(
                 HoraPlayerInfo(
                     player_id=event.actor,

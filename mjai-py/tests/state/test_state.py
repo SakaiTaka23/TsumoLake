@@ -1,5 +1,7 @@
 """TDD: Unit tests for state layer (ScoreState, KyokuState, DoraState, KawaState)."""
 
+from typing import cast
+
 from mjai.state.dora_state import DoraState
 from mjai.state.kawa_state import KawaState
 from mjai.state.kyoku_state import KyokuState
@@ -10,25 +12,29 @@ from mjai.types.events import (
     Daiminkan,
     Dora,
     Hora,
+    InitTehai,
     Pon,
     Reach,
     ReachAccepted,
     StartKyoku,
     Tsumo,
 )
+from mjai.types.tiles import Tile
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 _HAND13 = ("1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "1p", "2p", "3p", "4p")
-_TEHAIS = (_HAND13, _HAND13, _HAND13, _HAND13)
+_TEHAIS = cast(
+    tuple[InitTehai, InitTehai, InitTehai, InitTehai], (_HAND13, _HAND13, _HAND13, _HAND13)
+)
 
 
 def _make_start_kyoku(
     *,
     scores=(25000, 25000, 25000, 25000),
-    dora_marker="1m",
+    dora_marker: Tile = "1m",
     kyoku=1,
     honba=0,
     kyotaku=0,
@@ -56,33 +62,33 @@ def _hora(actor: int, target: int, deltas: tuple[int, int, int, int]) -> Hora:
     return Hora(type="hora", actor=actor, target=target, deltas=deltas, uraMarkers=[])
 
 
-def _pon(actor: int, target: int) -> Pon:
-    return Pon(type="pon", actor=actor, target=target, pai="1m", consumed=("1m", "1m"))
+def _pon(actor: int, target: int, pai: Tile = "1m") -> Pon:
+    return Pon(type="pon", actor=actor, target=target, pai=pai, consumed=("1m", "1m"))
 
 
-def _chi(actor: int, target: int) -> Chi:
-    return Chi(type="chi", actor=actor, target=target, pai="3m", consumed=("1m", "2m"))
+def _chi(actor: int, target: int, pai: Tile = "3m") -> Chi:
+    return Chi(type="chi", actor=actor, target=target, pai=pai, consumed=("1m", "2m"))
 
 
-def _daiminkan(actor: int, target: int) -> Daiminkan:
+def _daiminkan(actor: int, target: int, pai: Tile = "1m") -> Daiminkan:
     return Daiminkan(
         type="daiminkan",
         actor=actor,
         target=target,
-        pai="1m",
+        pai=pai,
         consumed=("1m", "1m", "1m"),
     )
 
 
-def _dora(dora_marker: str) -> Dora:
+def _dora(dora_marker: Tile) -> Dora:
     return Dora(type="dora", doraMarker=dora_marker)
 
 
-def _tsumo(actor: int, pai: str) -> Tsumo:
+def _tsumo(actor: int, pai: Tile) -> Tsumo:
     return Tsumo(type="tsumo", actor=actor, pai=pai)
 
 
-def _dahai(actor: int, pai: str) -> Dahai:
+def _dahai(actor: int, pai: Tile) -> Dahai:
     return Dahai(type="dahai", actor=actor, pai=pai, tsumogiri=False)
 
 

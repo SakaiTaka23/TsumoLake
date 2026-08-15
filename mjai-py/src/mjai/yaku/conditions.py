@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, cast
 
 from mjai.state.game_state import GameState
-from mjai.types.events import Event, StartKyoku
+from mjai.types.events import Event, Hora
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ def _reach_flags(state: GameState, actor: int) -> tuple[bool, bool, bool]:
     return False, False, False
 
 
-def _hora_tile(state: GameState, event: Any, previous_event: Any | None, is_tsumo: bool) -> str:
+def _hora_tile(state: GameState, event: Hora, previous_event: Any | None, is_tsumo: bool) -> str:
     if is_tsumo:
         tile = state.tehai_state.get()[event.actor].tsumo
         if tile is not None:
@@ -53,7 +54,7 @@ def _hora_tile(state: GameState, event: Any, previous_event: Any | None, is_tsum
 
 def _build_context(
     state: GameState,
-    event: Any,
+    event: Hora,
     previous_event: Any | None,
     live_wall_remaining: int,
 ) -> HoraContext:
@@ -86,11 +87,11 @@ def _build_context(
     )
 
 
-def build_hora_contexts(events: Sequence[Any]) -> list[list[HoraContext]]:
+def build_hora_contexts(events: Sequence[Event]) -> list[list[HoraContext]]:
     """イベント列を再生し、局ごとの和了評価コンテキストを構築する。"""
     contexts: list[list[HoraContext]] = []
     state: GameState | None = None
-    previous_event: Any | None = None
+    previous_event: Event | None = None
     live_wall_remaining = 70
     after_kan = False
 
@@ -115,7 +116,9 @@ def build_hora_contexts(events: Sequence[Any]) -> list[list[HoraContext]]:
             after_kan = True
 
         if event.type == "hora":
-            contexts[-1].append(_build_context(state, event, previous_event, live_wall_remaining))
+            contexts[-1].append(
+                _build_context(state, cast(Hora, event), previous_event, live_wall_remaining)
+            )
 
         if event.type not in ("end_kyoku", "end_game", "start_game"):
             state.handle(event)

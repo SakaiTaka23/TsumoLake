@@ -3,20 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-try:
-    from riichienv import Meld, MeldType, Wind, calculate_score
-    from riichienv.hand import Conditions, HandEvaluator
-
-    _WIND_TO_ENUM = {
-        "E": Wind.East,
-        "S": Wind.South,
-        "W": Wind.West,
-        "N": Wind.North,
-    }
-    _RIICHIENV_AVAILABLE = True
-except ImportError:
-    _WIND_TO_ENUM = {}
-    _RIICHIENV_AVAILABLE = False
+from riichienv import Meld, MeldType, Wind, calculate_score
+from riichienv.hand import Conditions, HandEvaluator
 
 from mjai.yaku.conditions import HoraContext
 from mjai.yaku.tiles136 import TilePool
@@ -25,6 +13,12 @@ from mjai.yaku.tiles136 import TilePool
 # Tenhou treats 9m/9p/9s indicator as dora=1m/1p/1s respectively.
 # group indices: 9m=8, 9p=17, 9s=26 → 1m=0, 1p=9, 1s=18
 _NINE_TO_ONE_GROUP: dict[int, int] = {8: 0, 17: 9, 26: 18}
+_WIND_TO_ENUM = {
+    "E": Wind.East,
+    "S": Wind.South,
+    "W": Wind.West,
+    "N": Wind.North,
+}
 
 
 def _split_nine_indicators(
@@ -107,9 +101,6 @@ def _build_melds(fuuros: list[Any], pool: TilePool) -> list[Any]:
 
 
 def evaluate_hora(ctx: HoraContext) -> YakuResult:
-    if not _RIICHIENV_AVAILABLE:
-        raise ImportError("riichienv is required for evaluate_hora")
-
     try:
         pool = TilePool()
         tiles_136 = pool.take_many(ctx.tehai)

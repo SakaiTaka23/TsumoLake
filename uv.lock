@@ -2412,7 +2412,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mjai-py", extras = ["yaku"], editable = "mjai-py" },
+    { name = "mjai-py", editable = "mjai-py" },
     { name = "pandera", specifier = ">=0.32.1" },
     { name = "polars", specifier = ">=1.43.0" },
     { name = "pyarrow", specifier = ">=25.0.0" },

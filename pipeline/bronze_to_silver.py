@@ -11,11 +11,6 @@ import json
 import sys
 from pathlib import Path
 
-# mjai-py と pipeline/ をパス追加
-_REPO_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(_REPO_ROOT / "mjai-py" / "src"))
-sys.path.insert(0, str(Path(__file__).parent))
-
 import polars as pl
 from tqdm import tqdm
 

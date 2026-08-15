@@ -8,8 +8,29 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "analysis",
     "mjai-py",
+    "pipeline",
     "tsumolake",
+]
+
+[[package]]
+name = "analysis"
+version = "0.1.0"
+source = { virtual = "analysis" }
+dependencies = [
+    { name = "jupyterlab" },
+    { name = "matplotlib" },
+    { name = "mjai-py" },
+    { name = "polars" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "jupyterlab", specifier = ">=4.0.0" },
+    { name = "matplotlib", specifier = ">=3.0.0" },
+    { name = "mjai-py", editable = "mjai-py" },
+    { name = "polars", specifier = ">=1.43.0" },
 ]
 
 [[package]]
@@ -1295,12 +1316,8 @@ dependencies = [
     { name = "polars" },
     { name = "pyarrow" },
     { name = "pydantic" },
-    { name = "tqdm" },
-]
-
-[package.optional-dependencies]
-yaku = [
     { name = "riichienv" },
+    { name = "tqdm" },
 ]
 
 [package.dev-dependencies]
@@ -1315,10 +1332,9 @@ requires-dist = [
     { name = "polars", specifier = ">=1.43.0" },
     { name = "pyarrow", specifier = ">=25.0.0" },
     { name = "pydantic", specifier = ">=2.13.4" },
-    { name = "riichienv", marker = "extra == 'yaku'", specifier = ">=0.4.8" },
+    { name = "riichienv", specifier = ">=0.4.8" },
     { name = "tqdm", specifier = ">=4.70.0" },
 ]
-provides-extras = ["yaku"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1608,6 +1624,25 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/18/f0/a5595c1e8c3ae44b9828cb2f0fa8155e5095ef04d6327b8f61cf44a3df85/pillow-12.3.0-cp315-cp315t-win32.whl", hash = "sha256:1657923d2d45afb66526e5b933e5b3052e6bdea196c90d3abb2424e18c77dae8", size = 6474384, upload-time = "2026-07-01T11:56:18.855Z" },
     { url = "https://files.pythonhosted.org/packages/e4/04/62bcd9f844984c5938d3b05264a61d797a29d3e0812341a8204af70bbdee/pillow-12.3.0-cp315-cp315t-win_amd64.whl", hash = "sha256:8cd2f7bdda092d99c9fc2fb7391354f306d01443d22785d0cbfafa2e2c8bb418", size = 7243537, upload-time = "2026-07-01T11:56:21.214Z" },
     { url = "https://files.pythonhosted.org/packages/3d/68/1f3066acedf37673694a7141381d8f811ae97f30d34413d236abe7d489f1/pillow-12.3.0-cp315-cp315t-win_arm64.whl", hash = "sha256:06ff022112bc9cbf83b60f8e028d94ad87b60621706487e65f673de61610ab59", size = 2567491, upload-time = "2026-07-01T11:56:23.506Z" },
+]
+
+[[package]]
+name = "pipeline"
+version = "0.1.0"
+source = { virtual = "pipeline" }
+dependencies = [
+    { name = "mjai-py" },
+    { name = "pandera" },
+    { name = "polars" },
+    { name = "tqdm" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mjai-py", editable = "mjai-py" },
+    { name = "pandera", specifier = ">=0.32.1" },
+    { name = "polars", specifier = ">=1.43.0" },
+    { name = "tqdm", specifier = ">=4.70.0" },
 ]
 
 [[package]]
@@ -2357,7 +2392,7 @@ name = "tsumolake"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "mjai-py", extra = ["yaku"] },
+    { name = "mjai-py" },
     { name = "pandera" },
     { name = "polars" },
     { name = "pyarrow" },

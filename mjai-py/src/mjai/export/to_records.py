@@ -23,7 +23,7 @@ except ImportError:
     _yaku_available = False
 
 
-def game_to_kyoku_records(result: "GameResult") -> list[dict[str, Any]]:
+def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
     records = []
     for kyoku in result.kyoku_results:
         scores_before = list(kyoku.scores_before)
@@ -66,7 +66,7 @@ def game_to_kyoku_records(result: "GameResult") -> list[dict[str, Any]]:
 
 
 def game_to_hora_records(
-    result: "GameResult", events: "list[Event] | None" = None
+    result: GameResult, events: list[Event] | None = None
 ) -> list[dict[str, Any]]:
     contexts: list[list[Any]] = []
     if _yaku_available and events is not None:
@@ -135,7 +135,7 @@ def _count_dora_in_tiles(tiles: list[str], actual_doras: list[str]) -> int:
 
 
 def game_to_dahai_records(
-    result: "GameResult", events: list["Event"], game_id: str = ""
+    result: GameResult, events: list[Event], game_id: str = ""
 ) -> list[dict[str, Any]]:
     """1打牌1行のレコードリストを返す。"""
     records: list[dict[str, Any]] = []
@@ -281,8 +281,8 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 
 def game_to_action_records(
-    result: "GameResult",
-    events: list["Event"],
+    result: GameResult,
+    events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
@@ -502,8 +502,8 @@ def game_to_action_records(
 
 
 def game_to_kawa_records(
-    result: "GameResult",
-    events: list["Event"],
+    result: GameResult,
+    events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []

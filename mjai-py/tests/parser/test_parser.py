@@ -1,6 +1,5 @@
-"""TDD tests for mjai.parser — parse_mjson_lines() and parse_mjson_gz()."""
+"""TDD tests for mjai.parser — parse_mjson_lines()"""
 
-import gzip
 import json
 from pathlib import Path
 
@@ -24,11 +23,10 @@ from mjai import (
     StartGame,
     StartKyoku,
     Tsumo,
-    parse_mjson_gz,
     parse_mjson_lines,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 # ---------------------------------------------------------------------------
 # インラインサンプル (全 7 行)
@@ -256,31 +254,3 @@ def test_invalid_event_raises_validation_error():
     text = '{"type":"tsumo","actor":4,"pai":"1m"}'  # actor=4 は範囲外
     with pytest.raises(ValidationError):
         parse_mjson_lines(text)
-
-
-# ---------------------------------------------------------------------------
-# 7. parse_mjson_gz()
-# ---------------------------------------------------------------------------
-
-
-def test_parse_mjson_gz_roundtrip(tmp_path: Path):
-    gz_path = tmp_path / "game.mjson.gz"
-    with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-        f.write(SAMPLE_MJSON)
-    events = parse_mjson_gz(gz_path)
-    assert len(events) == 7
-    assert isinstance(events[0], StartGame)
-    assert isinstance(events[6], EndGame)
-
-
-def test_parse_mjson_gz_red_fives(tmp_path: Path):
-    lines = (
-        '{"type":"tsumo","actor":0,"pai":"5mr"}\n'
-        '{"type":"tsumo","actor":1,"pai":"5pr"}\n'
-        '{"type":"tsumo","actor":2,"pai":"5sr"}\n'
-    )
-    gz_path = tmp_path / "red.mjson.gz"
-    with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-        f.write(lines)
-    events = parse_mjson_gz(gz_path)
-    assert [e.pai for e in events] == ["5mr", "5pr", "5sr"]

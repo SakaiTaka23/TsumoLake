@@ -9,5 +9,5 @@ type Dragon = Literal["P", "F", "C"]
 type Tile = Manzu | Pinzu | Souzu | Wind | Dragon
 
 VALID_TILES: frozenset[str] = frozenset(
-    value for alias in (Manzu, Pinzu, Souzu, Wind, Dragon) for value in get_args(alias)
+    value for alias in (Manzu, Pinzu, Souzu, Wind, Dragon) for value in get_args(alias.__value__)
 )

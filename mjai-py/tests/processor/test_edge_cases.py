@@ -18,7 +18,7 @@ from mjai.types.events import (
     Tsumo,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 # ---------------------------------------------------------------------------
 # Helpers

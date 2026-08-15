@@ -16,7 +16,7 @@ import pytest
 from mjai import GameResult, KyokuResult, parse_mjson_lines, process_game
 from mjai.export import game_to_hora_records, game_to_kyoku_records
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 FIXTURE_FILES = sorted(FIXTURES.glob("*.mjson"))
 
 

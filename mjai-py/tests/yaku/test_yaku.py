@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(
 # ---------------------------------------------------------------------------
 
 LOG_DIR = Path("/Users/fumi/Downloads/TsumoLake/2026-tenho-logs")
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 # ---------------------------------------------------------------------------
 # helpers

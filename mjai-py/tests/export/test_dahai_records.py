@@ -20,7 +20,7 @@ from mjai.types.events import (
     Tsumo,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 _HAND13 = ("1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "1p", "2p", "3p", "4p")
 _T4 = (_HAND13, _HAND13, _HAND13, _HAND13)

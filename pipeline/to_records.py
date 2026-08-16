@@ -6,8 +6,8 @@ from mjai.state.game_state import GameState
 from mjai.state.tehai_state import sort_hand
 
 if TYPE_CHECKING:
-    from ..processor.models import GameResult
-    from ..types.events import Event
+    from mjai.processor.models import GameResult
+    from mjai.types.events import Event
 
 try:
     from mjai.yaku import (

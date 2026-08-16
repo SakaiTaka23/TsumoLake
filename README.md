@@ -2,14 +2,6 @@
 
 麻雀対局データレイク — 天鳳・雀魂の対局ログをMJAI形式で収集・蓄積し、データ分析を行うためのモノレポ。
 
-## 概要
-
-TsumoLakeは以下のサブリポジトリを統合し、対局データの収集から分析までのパイプラインを提供します。
-
-| サブリポジトリ                         | 言語 | 役割                                       |
-| -------------------------------------- | ---- | ------------------------------------------ |
-| [`tenhou-to-mjai/`](./tenhou-to-mjai/) | Rust | 天鳳・雀魂のログ収集・MJAI変換パイプライン |
-
 ## データパイプライン全体像
 
 Bronze / Silver の二層構造をベースとする。都度集計できるものはノートブックで計算し、計算コストが高い派生値のみ `cache/` にParquetとしてキャッシュする。
@@ -72,6 +64,52 @@ flowchart TD
     MJAITS -.-> CACHE
     CACHE -.-> JUPYTER
 ```
+
+### Dagster ベースの全体像（別バージョン）
+
+運用側の見通しを重視して、データソースから分析までを「Asset / Op / Job」として見えるようにした簡略版です。細かい変換ロジックや個別イベントは省略しています。
+
+```mermaid
+flowchart TD
+    subgraph SOURCE["Data sources"]
+        T["Tenhou XML logs"]
+    end
+
+    subgraph DAGSTER["Dagster orchestration"]
+        F["fetch"]
+        D["download"]
+        C["convert to MJAI"]
+        B["bronze assets"]
+        V["validate / quarantine"]
+        S["bronze_to_silver"]
+        A["silver analysis assets"]
+    end
+
+    subgraph LAKE["Lake storage"]
+        BR["lake/bronze/"]
+        SR["lake/silver/"]
+        CA["lake/cache/"]
+    end
+
+    subgraph OUT["Consumers"]
+        J["Jupyter / Polars / DuckDB"]
+        P["analysis / reporting"]
+    end
+
+    T --> F
+    F --> D --> C --> B
+    B --> BR
+    BR --> V
+    V --> S
+    S --> SR
+    SR --> A
+    A --> J
+    J --> P
+    A --> CA
+    CA --> J
+```
+
+この図では、Dagster が「どの依存関係でどこからどこへ流れるか」を見せることを重視しています。実装の細部を詰め込まず、全体像の把握とジョブ分割のイメージを伝える用途に向いています。
 
 ## MJAIフォーマット
 

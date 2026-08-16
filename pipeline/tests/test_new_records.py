@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from mjai import parse_mjson_lines, process_game
-from mjai.export.to_records import game_to_action_records, game_to_kawa_records
+from to_records import game_to_action_records, game_to_kawa_records
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 
 ACTION_REQUIRED_FIELDS = [
     "game_id",

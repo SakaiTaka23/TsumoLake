@@ -1,8 +1,3 @@
-from .export.to_records import (
-    game_to_dahai_records,
-    game_to_hora_records,
-    game_to_kyoku_records,
-)
 from .parser.parse_input import parse_mjson_lines
 from .processor.models import GameResult, HoraInfo, KyokuResult
 from .processor.process_game import process_game
@@ -59,9 +54,6 @@ __all__ = [
     "Tile",
     "Tsumo",
     "Wind",
-    "game_to_dahai_records",
-    "game_to_hora_records",
-    "game_to_kyoku_records",
     "parse_mjson_lines",
     "process_game",
 ]

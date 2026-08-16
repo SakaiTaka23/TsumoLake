@@ -3,7 +3,6 @@
 from pathlib import Path
 
 from mjai import parse_mjson_lines, process_game
-from mjai.export.to_records import game_to_dahai_records, game_to_kyoku_records
 from mjai.types.events import (
     Dahai,
     EndGame,
@@ -16,8 +15,9 @@ from mjai.types.events import (
     StartKyoku,
     Tsumo,
 )
+from to_records import game_to_dahai_records, game_to_kyoku_records
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 
 _HAND13 = ("1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "1p", "2p", "3p", "4p")
 _T4 = (_HAND13, _HAND13, _HAND13, _HAND13)
@@ -356,8 +356,6 @@ class TestDahaiRecords:
             assert rec["outcome_tile_called_by"] is None
 
     def test_empty_events_returns_empty(self):
-        from mjai.types.events import EndGame, StartGame
-
         events = [
             StartGame(
                 type="start_game",

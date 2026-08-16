@@ -14,9 +14,9 @@ import polars as pl
 import pytest
 
 from mjai import GameResult, KyokuResult, parse_mjson_lines, process_game
-from mjai.export import game_to_hora_records, game_to_kyoku_records
+from to_records import game_to_hora_records, game_to_kyoku_records
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 FIXTURE_FILES = sorted(FIXTURES.glob("*.mjson"))
 
 

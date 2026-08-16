@@ -1,13 +1,8 @@
+# Claude
+.claude/settings.local.json
+
 # データ本体（大量ファイル）
-2026-tenho-logs/
 lake/
-
-# 外部リポジトリ（cloneのまま残す）
-tenhou-to-mjai/
-
-# ビルド成果物
-target/
-**/target/
 
 # Python
 .venv/

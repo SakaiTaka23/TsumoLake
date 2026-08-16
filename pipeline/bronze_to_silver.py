@@ -4,17 +4,17 @@
 mjson (JSON Lines) ファイルを読み込み、games/kyoku テーブルを
 Parquet 形式で lake/silver/ に書き出す。
 """
+
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import polars as pl
+from mjai import parse_mjson_lines, process_game
+from to_records import game_to_hora_records, game_to_kyoku_records
 from tqdm import tqdm
-
-from mjai import game_to_hora_records, game_to_kyoku_records, parse_mjson_lines, process_game
 
 RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
 
@@ -24,14 +24,6 @@ RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
 GAMES_KEY = ["game_id"]
 KYOKU_KEY = ["game_id", "bakaze", "kyoku", "honba"]
 HORA_KEY = ["game_id", "bakaze", "kyoku", "honba", "actor"]
-
-
-def _normalize_tile(tile: str) -> str:
-    return RED_FIVE_MAP.get(tile, tile)
-
-
-def _normalize_tile_in_list(tiles: list[str]) -> list[str]:
-    return [RED_FIVE_MAP.get(t, t) for t in tiles]
 
 
 def _normalize_df_tiles(df: pl.DataFrame) -> pl.DataFrame:
@@ -45,9 +37,7 @@ def _normalize_df_tiles(df: pl.DataFrame) -> pl.DataFrame:
             df = df.with_columns(expr.alias(col))
         elif dtype == pl.List(pl.String):
             expr = pl.col(col).list.eval(
-                pl.element().replace(
-                    list(RED_FIVE_MAP.keys()), list(RED_FIVE_MAP.values())
-                )
+                pl.element().replace(list(RED_FIVE_MAP.keys()), list(RED_FIVE_MAP.values()))
             )
             df = df.with_columns(expr.alias(col))
     return df
@@ -226,7 +216,9 @@ def run(
     if limit is not None:
         pending = pending[:limit]
 
-    print(f"対象ファイル数: {len(pending)} / 全 {len(all_files)} (処理済みスキップ: {len(all_files) - len(pending)})")
+    print(
+        f"対象ファイル数: {len(pending)} / 全 {len(all_files)} (処理済みスキップ: {len(all_files) - len(pending)})"
+    )
 
     if not pending:
         print("処理するファイルがありません。")
@@ -285,23 +277,17 @@ def run(
 
         part = f"source={source}/year={yr}"
         games_path = lake_root / "silver" / "games" / part / "data.parquet"
-        _write_parquet(
-            games_df, games_path, schema_cls=GamesSchema, unique_subset=GAMES_KEY
-        )
+        _write_parquet(games_df, games_path, schema_cls=GamesSchema, unique_subset=GAMES_KEY)
         print(f"  games  → {games_path} ({len(games_df)} rows 追加)")
 
         if not kyoku_df.is_empty():
             kyoku_path = lake_root / "silver" / "kyoku" / part / "data.parquet"
-            _write_parquet(
-                kyoku_df, kyoku_path, schema_cls=KyokuSchema, unique_subset=KYOKU_KEY
-            )
+            _write_parquet(kyoku_df, kyoku_path, schema_cls=KyokuSchema, unique_subset=KYOKU_KEY)
             print(f"  kyoku  → {kyoku_path} ({len(kyoku_df)} rows 追加)")
 
         if not hora_df.is_empty():
             hora_path = lake_root / "silver" / "hora" / part / "data.parquet"
-            _write_parquet(
-                hora_df, hora_path, schema_cls=HoraSchema, unique_subset=HORA_KEY
-            )
+            _write_parquet(hora_df, hora_path, schema_cls=HoraSchema, unique_subset=HORA_KEY)
             print(f"  hora   → {hora_path} ({len(hora_df)} rows 追加)")
 
     # 処理済み ID を保存
@@ -353,7 +339,9 @@ def repair(lake_root: Path) -> None:
 
     repaired = processed_ids - to_remove
     _save_processed_ids(meta_path, repaired)
-    print(f"processed_ids から {len(to_remove)} 件を除去 ({len(processed_ids)} → {len(repaired)} 件)")
+    print(
+        f"processed_ids から {len(to_remove)} 件を除去 ({len(processed_ids)} → {len(repaired)} 件)"
+    )
 
 
 def main() -> None:
@@ -366,7 +354,9 @@ def main() -> None:
     parser.add_argument("--source", default="tenhou", choices=["tenhou"])
     parser.add_argument("--year", type=int, default=None, help="処理年 (省略時は全年)")
     parser.add_argument("--limit", type=int, default=None, help="デバッグ用ファイル数上限")
-    parser.add_argument("--repair", action="store_true", help="quarantine の game_id を processed_ids から除去")
+    parser.add_argument(
+        "--repair", action="store_true", help="quarantine の game_id を processed_ids から除去"
+    )
     args = parser.parse_args()
 
     lake_root = Path(args.output)

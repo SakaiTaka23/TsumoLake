@@ -3,10 +3,6 @@
 from pathlib import Path
 
 from mjai import parse_mjson_lines, process_game
-from mjai.export.to_records import (
-    game_to_action_records,
-    game_to_dahai_records,
-)
 from mjai.types.events import (
     Dahai,
     EndGame,
@@ -19,8 +15,9 @@ from mjai.types.events import (
     StartKyoku,
     Tsumo,
 )
+from to_records import game_to_action_records, game_to_dahai_records
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 
 _HAND13 = ("1m", "2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "1p", "2p", "3p", "4p")
 _T4 = (_HAND13, _HAND13, _HAND13, _HAND13)
@@ -298,8 +295,9 @@ class TestOutcomeTileCalledBy:
 
     def test_called_by_pon(self):
         """ポン: was_called=True で call_type が記録される（kawa_records 経由で確認）。"""
-        from mjai.export.to_records import game_to_kawa_records
         from mjai.types.events import Pon
+
+        from to_records import game_to_kawa_records
 
         events = [
             _sg(),

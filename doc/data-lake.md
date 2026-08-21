@@ -87,6 +87,7 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
 Goldレイヤーは設けない（理由は上述）。計算コストが高い派生値のみ `lake/cache/` にParquetとして保存する。
 
 現時点で想定されるキャッシュ対象:
+
 - シャンテン数推移（mjai-ts呼び出しが必要なため全局処理に時間がかかる）
 
 ---
@@ -133,6 +134,7 @@ lake/
 ### ファイル命名規則
 
 **天鳳**: `{game_id}.mjson.gz`
+
 - 例: `2024010100gm-00a9-0000-005a39ba.mjson.gz`
 - 先頭8桁 `YYYYMMDD` がパーティション配置の日付
 - 形式: `YYYYMMDDHHgm-ROOM-0000-HASH`。`ROOM` 部分が `room_id` になる
@@ -191,10 +193,10 @@ def open_mjson(path):
 
 BronzeのMJSONでは赤五の表記がソースによって異なる:
 
-| ソース | 赤五 |
-|---|---|
+| ソース              | 赤五                |
+| ------------------- | ------------------- |
 | tenhou-to-mjai 出力 | `5mr`, `5pr`, `5sr` |
-| mjai-ts 内部 | `0m`, `0p`, `0s` |
+| mjai-ts 内部        | `0m`, `0p`, `0s`    |
 
 Silver以降では **`0m`, `0p`, `0s`** に統一する（mjai-tsと揃える）。
 
@@ -211,84 +213,164 @@ def normalize_tile(pai: str | None) -> str | None:
 
 以下は `lake/silver/games/source=tenhou/year=2026/data.parquet` の**実測スキーマ**（12,188行）。
 
-| カラム | 型 | 説明 |
-|---|---|---|
-| `game_id` | String | 対局ID（天鳳ID） |
-| `source` | String | `tenhou`（現状これのみ） |
-| `game_date` | String | `YYYYMMDD`。**Date型ではない** |
-| `year` | Int64 | パーティションキーと同値 |
-| `player_names` | List[String] | 座席順（0〜3） |
-| `final_scores` | List[Int64] | 最終点数 |
-| `final_ranks` | List[Int64] | 最終順位（1〜4） |
-| `num_kyoku` | Int64 | 総局数 |
-| `room_id` | String | 天鳳のログタイプ（例: `00a9`）。**数値ではない** |
-| `aka_flag` | Boolean | 赤五ルール |
+| カラム         | 型           | 説明                                             |
+| -------------- | ------------ | ------------------------------------------------ |
+| `game_id`      | String       | 対局ID（天鳳ID）                                 |
+| `source`       | String       | `tenhou`（現状これのみ）                         |
+| `game_date`    | String       | `YYYYMMDD`。**Date型ではない**                   |
+| `year`         | Int64        | パーティションキーと同値                         |
+| `player_names` | List[String] | 座席順（0〜3）                                   |
+| `final_scores` | List[Int64]  | 最終点数                                         |
+| `final_ranks`  | List[Int64]  | 最終順位（1〜4）                                 |
+| `num_kyoku`    | Int64        | 総局数                                           |
+| `room_id`      | String       | 天鳳のログタイプ（例: `00a9`）。**数値ではない** |
+| `aka_flag`     | Boolean      | 赤五ルール                                       |
 
 ### `kyoku/` テーブル — 局粒度（実装済み）
 
 実測スキーマ（129,179行）。`game_to_kyoku_records()` の返り値に `game_id` / `source` / `game_date` / `year` を付与したもの。
 
-| カラム | 型 | 説明 |
-|---|---|---|
-| `game_id` / `source` / `game_date` / `year` | | `games` と同じ |
-| `bakaze` | String | 場風（E/S/W/N）。**重複排除キーの一部** |
-| `kyoku` | Int64 | 局数（1〜4） |
-| `honba` | Int64 | |
-| `kyotaku` | Int64 | 局開始時の供託本数 |
-| `oya` | Int64 | 親の座席（0〜3） |
-| `scores_before` | List[Int64] | 局開始時点数 |
-| `scores_after` | List[Int64] | 局終了時点数 |
-| `is_hora` | Boolean | 和了で終局したか |
-| `is_ryukyoku` | Boolean | 流局で終局したか |
-| `dora_markers` | List[String] | ドラ表示牌（カンドラ含む） |
-| `ura_dora_markers` | List[String] | 裏ドラ表示牌 |
-| `junme_final` | Int64 | 終局時の巡目 |
-| `num_reach_players` | Int64 | 局内リーチ人数（0〜3） |
-| `reach_player_ids` | List[Int64] | リーチした座席（宣言順） |
-| `num_kans` | Int64 | 局内のカン数 |
-| `total_discards` | Int64 | 局内の総打牌数 |
-| `deltas` | List[Int64] | 点数変動（4人分） |
-| `hora_tile` | String (nullable) | 和了牌 |
-| `hora_is_ron` | Boolean (nullable) | ロンなら `True`、ツモなら `False` |
-| `hora_winners` | List[Int64] | 和了者の座席（ダブロンで2要素） |
+| カラム                                      | 型                 | 説明                                    |
+| ------------------------------------------- | ------------------ | --------------------------------------- |
+| `game_id` / `source` / `game_date` / `year` |                    | `games` と同じ                          |
+| `bakaze`                                    | String             | 場風（E/S/W/N）。**重複排除キーの一部** |
+| `kyoku`                                     | Int64              | 局数（1〜4）                            |
+| `honba`                                     | Int64              |                                         |
+| `kyotaku`                                   | Int64              | 局開始時の供託本数                      |
+| `oya`                                       | Int64              | 親の座席（0〜3）                        |
+| `scores_before`                             | List[Int64]        | 局開始時点数                            |
+| `scores_after`                              | List[Int64]        | 局終了時点数                            |
+| `is_hora`                                   | Boolean            | 和了で終局したか                        |
+| `is_ryukyoku`                               | Boolean            | 流局で終局したか                        |
+| `dora_markers`                              | List[String]       | ドラ表示牌（カンドラ含む）              |
+| `ura_dora_markers`                          | List[String]       | 裏ドラ表示牌                            |
+| `junme_final`                               | Int64              | 終局時の巡目                            |
+| `num_reach_players`                         | Int64              | 局内リーチ人数（0〜3）                  |
+| `reach_player_ids`                          | List[Int64]        | リーチした座席（宣言順）                |
+| `num_kans`                                  | Int64              | 局内のカン数                            |
+| `total_discards`                            | Int64              | 局内の総打牌数                          |
+| `deltas`                                    | List[Int64]        | 点数変動（4人分）                       |
+| `hora_tile`                                 | String (nullable)  | 和了牌                                  |
+| `hora_is_ron`                               | Boolean (nullable) | ロンなら `True`、ツモなら `False`       |
+| `hora_winners`                              | List[Int64]        | 和了者の座席（ダブロンで2要素）         |
 
 **設計段階で想定していたが実装していないカラム**: `result_type` / `ryukyoku_reason` / `winner` / `loser` / `kyoku_idx` / `riichi_count`。`han` / `fu` / `yaku` / `hora_points` は後述の `hora` テーブルに移動済み。
 
 理由は2種類ある。
 
-| 実装していないカラム | 理由 |
-|---|---|
-| `ryukyoku_reason` | **復元不可能**。`ryukyoku` イベントは `type` / `deltas` のみで、流局理由を判別する情報がない |
-| `result_type` / `winner` / `loser` / `kyoku_idx` / `riichi_count` | 既存カラムから導出できるので冗長。対応関係は下表 |
+| 実装していないカラム                                              | 理由                                                                                         |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `ryukyoku_reason`                                                 | **復元不可能**。`ryukyoku` イベントは `type` / `deltas` のみで、流局理由を判別する情報がない |
+| `result_type` / `winner` / `loser` / `kyoku_idx` / `riichi_count` | 既存カラムから導出できるので冗長。対応関係は下表                                             |
 
-| 欲しい情報 | 代わりに使うもの |
-|---|---|
-| `result_type` | `is_hora` / `is_ryukyoku`（排他。合計が総局数に一致） |
-| `winner` | `hora_winners`（List。ダブロンで2要素） |
-| `loser` | `deltas` の最小要素の位置（`list.arg_min()`）。`hora_is_ron == True` のときのみ有効 |
-| `riichi_count` | `num_reach_players` |
-| `kyoku_idx` | `(bakaze, kyoku, honba)` でソートすれば順序が決まる |
+| 欲しい情報     | 代わりに使うもの                                                                    |
+| -------------- | ----------------------------------------------------------------------------------- |
+| `result_type`  | `is_hora` / `is_ryukyoku`（排他。合計が総局数に一致）                               |
+| `winner`       | `hora_winners`（List。ダブロンで2要素）                                             |
+| `loser`        | `deltas` の最小要素の位置（`list.arg_min()`）。`hora_is_ron == True` のときのみ有効 |
+| `riichi_count` | `num_reach_players`                                                                 |
+| `kyoku_idx`    | `(bakaze, kyoku, honba)` でソートすれば順序が決まる                                 |
 
 具体的なクエリ例は [`analysis-guide.md`](./analysis-guide.md) の「典型的な分析パターン」を参照（全て実データで動作確認済み）。
 
-### `events/` テーブル — イベント粒度（未実装）
+### `actions/` テーブル — 行動粒度（未実装・P0）
+
+パス: `lake/silver/actions/source=<source>/year=<year>/data.parquet`
+
+重複排除キー: `(game_id, bakaze, kyoku, honba, event_seq)`
+
+`game_to_action_records(result, events)` で生成されるレコードに `game_id` / `source` / `game_date` / `year` を付与して書き出す。**`to_records.py` に実装済み**だが `silver_schema.py` にスキーマがなく、`bronze_to_silver.py` からの書き出しも未実装。
+
+BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができない」問題（`kyoku` テーブルにリーチ宣言順目・手牌・放銃者が存在しない）をこの1テーブルで全て解消できる。`action_type == "reach"` 行の `actor_tehai` から待ちを確定し、後続の `hora` 行と JOIN して順目×放銃確率を算出できる。
+
+サイズ概算: 約5M行/年（12k games）。zstd圧縮後で500MB〜1GB/年程度。
+
+主要カラム（`game_to_action_records` の出力と一致させる）:
+
+| カラム                                           | 型                      | 説明                                                                                               |
+| ------------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------- |
+| `game_id` / `source` / `game_date` / `year`      |                         | `games` と同じ                                                                                     |
+| `kyoku_seq`                                      | Int64                   | 局の連番（0始まり）。重複排除キー補完用                                                            |
+| `bakaze` / `kyoku` / `honba` / `kyotaku` / `oya` |                         | `kyoku` テーブルと同じ                                                                             |
+| `junme`                                          | Int64                   | 巡目                                                                                               |
+| `event_seq`                                      | Int64                   | 局内イベント通し番号（全イベントをカウント）                                                       |
+| `action_type`                                    | String                  | `tsumo`/`dahai`/`chi`/`pon`/`daiminkan`/`ankan`/`kakan`/`reach`/`reach_accepted`/`hora`/`ryukyoku` |
+| `actor`                                          | Int64 (nullable)        |                                                                                                    |
+| `target`                                         | Int64 (nullable)        |                                                                                                    |
+| `pai`                                            | String (nullable)       | 正規化済みタイル                                                                                   |
+| `tsumogiri`                                      | Boolean (nullable)      |                                                                                                    |
+| `consumed`                                       | List[String] (nullable) | 鳴きで使用した牌                                                                                   |
+| `is_double_ron`                                  | Boolean                 |                                                                                                    |
+| `scores`                                         | List[Int32]             | イベント時点の点数（4人分）                                                                        |
+| `remaining`                                      | Int64                   | 残り牌山枚数                                                                                       |
+| `is_haitei_hotei`                                | Boolean                 |                                                                                                    |
+| `dora_markers`                                   | List[String]            |                                                                                                    |
+| `dora_count_in_hand`                             | Int64                   |                                                                                                    |
+| `actor_tehai`                                    | List[String]            | 行動時の手牌（リーチ宣言時は宣言直前の14枚）                                                       |
+| `actor_fuuro_count`                              | Int64                   |                                                                                                    |
+| `actor_fuuro_types`                              | List[String]            |                                                                                                    |
+| `all_kawa_lengths`                               | List[Int8]              | 各プレイヤーの捨て牌枚数                                                                           |
+| `actor_reach_index`                              | Int64 (nullable)        | リーチ宣言時の捨て牌インデックス                                                                   |
+| `reach_bitmask`                                  | Int64                   | リーチ中プレイヤーのビットマスク                                                                   |
+| `ipatsu_bitmask`                                 | Int64                   | 一発有効プレイヤーのビットマスク                                                                   |
+| `actor_in_reach`                                 | Boolean                 |                                                                                                    |
+| `actor_wind`                                     | String (nullable)       | 行動者の自風                                                                                       |
+| `is_chankan_rinshan`                             | Boolean                 |                                                                                                    |
+| `is_tenchiho_actor`                              | Boolean (nullable)      |                                                                                                    |
+| `outcome_is_hora`                                | Boolean                 | 局結果（end_kyoku でパッチ）                                                                       |
+| `outcome_hora_winners`                           | List[Int8]              |                                                                                                    |
+| `outcome_deltas`                                 | List[Int32]             |                                                                                                    |
+| `outcome_delta_actor`                            | Int32 (nullable)        |                                                                                                    |
+| `outcome_hora_han`                               | Int32 (nullable)        |                                                                                                    |
+| `outcome_hora_fu`                                | Int32 (nullable)        |                                                                                                    |
+| `outcome_hora_yaku`                              | List[String] (nullable) |                                                                                                    |
+| `outcome_hora_points`                            | Int32 (nullable)        |                                                                                                    |
+| `outcome_hora_verified`                          | Boolean                 |                                                                                                    |
+
+### `kawa/` テーブル — 河牌粒度（未実装・P1）
+
+パス: `lake/silver/kawa/source=<source>/year=<year>/data.parquet`
+
+重複排除キー: `(game_id, kyoku_seq, player_id, discard_seq)`
+
+`game_to_kawa_records(result, events)` で生成。`to_records.py` に実装済み。
+
+`actions` テーブルの dahai 行と内容が一部重複するが、「牌ごとの鳴かれ率・現物・スジ」のみを分析したいクエリには `kawa` 単体が約10倍軽い（手牌などの重いカラムを持たない）。
+
+| カラム                                      | 型                | 説明                                                 |
+| ------------------------------------------- | ----------------- | ---------------------------------------------------- |
+| `game_id` / `source` / `game_date` / `year` |                   | `games` と同じ                                       |
+| `kyoku_seq`                                 | Int64             | 局連番                                               |
+| `player_id`                                 | Int64             | プレイヤー座席（0〜3）                               |
+| `discard_seq`                               | Int64             | プレイヤー内捨て牌連番（0始まり）                    |
+| `tile`                                      | String            | 正規化済みタイル                                     |
+| `event_seq`                                 | Int64             | 局内イベント通し番号                                 |
+| `tsumogiri`                                 | Boolean           |                                                      |
+| `is_reach_discard`                          | Boolean           | リーチ宣言打牌か                                     |
+| `was_called`                                | Boolean           | 後続で鳴かれたか                                     |
+| `called_by`                                 | Int64 (nullable)  | 鳴いたプレイヤー（ロンは別途 `hora` テーブルで参照） |
+| `call_type`                                 | String (nullable) | `chi`/`pon`/`daiminkan`                              |
+
+### `events/` テーブル — イベント粒度（廃止・`actions` に置換）
+
+> **廃止**: このテーブルは `actions/` テーブルに置換された。以下は歴史的な設計案。
 
 大容量になるため**一括生成は非推奨**。特定年・特定分析の必要時のみ生成する。以下は設計案であり、**まだ実装していない**。
 
-| カラム | 型 | 説明 |
-|---|---|---|
-| `game_id` | String | |
-| `source` | String | |
-| `game_date` | String | |
-| `kyoku_idx` | Int8 | |
-| `turn_in_kyoku` | Int16 | |
-| `event_seq` | Int32 | 対局内イベント通し番号 |
-| `event_type` | String | `tsumo`, `dahai`, `pon`, etc. |
-| `actor` | Int8 (nullable) | |
-| `target` | Int8 (nullable) | |
-| `pai` | String (nullable) | 正規化済みタイル |
-| `tsumogiri` | Boolean (nullable) | |
-| `scores_0..3` | Int32 | イベント時点の各プレイヤー点数 |
+| カラム          | 型                 | 説明                           |
+| --------------- | ------------------ | ------------------------------ |
+| `game_id`       | String             |                                |
+| `source`        | String             |                                |
+| `game_date`     | String             |                                |
+| `kyoku_idx`     | Int8               |                                |
+| `turn_in_kyoku` | Int16              |                                |
+| `event_seq`     | Int32              | 対局内イベント通し番号         |
+| `event_type`    | String             | `tsumo`, `dahai`, `pon`, etc.  |
+| `actor`         | Int8 (nullable)    |                                |
+| `target`        | Int8 (nullable)    |                                |
+| `pai`           | String (nullable)  | 正規化済みタイル               |
+| `tsumogiri`     | Boolean (nullable) |                                |
+| `scores_0..3`   | Int32              | イベント時点の各プレイヤー点数 |
 
 なお `mjai-py` には `game_to_dahai_records()` / `game_to_hora_records()` が実装済みで、これらを使えば打牌粒度・和了粒度のテーブルは作れる。
 
@@ -302,23 +384,23 @@ def normalize_tile(pai: str | None) -> str | None:
 
 `game_to_hora_records(result, events)` で生成されるレコードに `game_id` / `source` / `game_date` / `year` を付与して書き出す。
 
-| カラム | 型 | 説明 |
-|---|---|---|
-| `game_id` / `source` / `game_date` / `year` | | `games` と同じ |
-| `bakaze` | String | 場風（E/S/W/N） |
-| `kyoku` | Int64 | 局数（1〜4） |
-| `honba` | Int64 | |
-| `actor` | Int64 | 和了者の座席（0〜3） |
-| `target` | Int64 | ロン相手の座席（ツモ和了なら `actor` と同じ） |
-| `is_ron` | Boolean | ロンなら `True`、ツモなら `False` |
-| `hora_tile` | String (nullable) | 和了牌 |
-| `deltas` | List[Int64] | 点数変動（4人分、供託込み） |
-| `ura_dora` | List[String] | 裏ドラ牌（リーチ者のみ有効） |
-| `outcome_hora_han` | Int32 (nullable) | 翻数。`riichienv` による再計算値。評価失敗時は `null` |
-| `outcome_hora_fu` | Int32 (nullable) | 符数。評価失敗時は `null` |
-| `outcome_hora_yaku` | List[String] (nullable) | 役名リスト（日本語）。評価失敗時は空リスト |
-| `outcome_hora_points` | Int32 (nullable) | 素点（供託・積み棒を含まない）。評価失敗時は `null` |
-| `outcome_hora_verified` | Boolean | `deltas` と厳密一致したか。`False` の行は翻数が不正確な可能性がある |
+| カラム                                      | 型                      | 説明                                                                |
+| ------------------------------------------- | ----------------------- | ------------------------------------------------------------------- |
+| `game_id` / `source` / `game_date` / `year` |                         | `games` と同じ                                                      |
+| `bakaze`                                    | String                  | 場風（E/S/W/N）                                                     |
+| `kyoku`                                     | Int64                   | 局数（1〜4）                                                        |
+| `honba`                                     | Int64                   |                                                                     |
+| `actor`                                     | Int64                   | 和了者の座席（0〜3）                                                |
+| `target`                                    | Int64                   | ロン相手の座席（ツモ和了なら `actor` と同じ）                       |
+| `is_ron`                                    | Boolean                 | ロンなら `True`、ツモなら `False`                                   |
+| `hora_tile`                                 | String (nullable)       | 和了牌                                                              |
+| `deltas`                                    | List[Int64]             | 点数変動（4人分、供託込み）                                         |
+| `ura_dora`                                  | List[String]            | 裏ドラ牌（リーチ者のみ有効）                                        |
+| `outcome_hora_han`                          | Int32 (nullable)        | 翻数。`riichienv` による再計算値。評価失敗時は `null`               |
+| `outcome_hora_fu`                           | Int32 (nullable)        | 符数。評価失敗時は `null`                                           |
+| `outcome_hora_yaku`                         | List[String] (nullable) | 役名リスト（日本語）。評価失敗時は空リスト                          |
+| `outcome_hora_points`                       | Int32 (nullable)        | 素点（供託・積み棒を含まない）。評価失敗時は `null`                 |
+| `outcome_hora_verified`                     | Boolean                 | `deltas` と厳密一致したか。`False` の行は翻数が不正確な可能性がある |
 
 **`outcome_hora_verified` の使い方**: 翻数分布の集計では `filter(outcome_hora_verified == True)` してから使う。一致率は単一和了局で約 **99.76%**（副露あり 99.90%・門前 99.64%）。残留不一致の原因と詳細は [`yaku-recalculation.md`](./yaku-recalculation.md) §3-B・§6 を参照。
 
@@ -332,11 +414,11 @@ def normalize_tile(pai: str | None) -> str | None:
 
 変換パイプラインは以下の3層に分ける。
 
-| 層 | 担当 | 理由 |
-|---|---|---|
-| **mjai-py**（ライブラリ） | パース・ゲーム状態計算・`list[dict]`への変換 | ロジックをI/Oから切り離してテスト可能にする |
-| **pipeline/ スクリプト** | ファイル探索・Parquet書き出し・バリデーション・パス管理 | プロジェクト固有の設定（パス・パーティション設計）はライブラリに入れない |
-| **JupyterLab** | Silver Parquetを読んで都度集計 | Gold層を作らずに分析する |
+| 層                        | 担当                                                    | 理由                                                                     |
+| ------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **mjai-py**（ライブラリ） | パース・ゲーム状態計算・`list[dict]`への変換            | ロジックをI/Oから切り離してテスト可能にする                              |
+| **pipeline/ スクリプト**  | ファイル探索・Parquet書き出し・バリデーション・パス管理 | プロジェクト固有の設定（パス・パーティション設計）はライブラリに入れない |
+| **JupyterLab**            | Silver Parquetを読んで都度集計                          | Gold層を作らずに分析する                                                 |
 
 mjai-pyにParquet書き出しを入れない理由: ライブラリがI/Oを持つと、将来Dagster等のオーケストレーターに移行する際にリネージ追跡やパーティション管理が機能しなくなる。また、ライブラリ自体のテスト・配布が難しくなる。
 
@@ -445,10 +527,13 @@ polars の `write_parquet()` は**追記しない。常に既存ファイルを�
 
 キーはテーブルごとに異なる。`bronze_to_silver.py` の冒頭で定数として定義している。
 
-| テーブル | 重複排除キー | 理由 |
-|---|---|---|
-| `games` | `game_id` | 1対局 = 1行 |
-| `kyoku` | `(game_id, bakaze, kyoku, honba)` | 1対局に複数局あるため `game_id` だけでは一意にならない |
+| テーブル  | 重複排除キー                               | 理由                                                   |
+| --------- | ------------------------------------------ | ------------------------------------------------------ |
+| `games`   | `game_id`                                  | 1対局 = 1行                                            |
+| `kyoku`   | `(game_id, bakaze, kyoku, honba)`          | 1対局に複数局あるため `game_id` だけでは一意にならない |
+| `hora`    | `(game_id, bakaze, kyoku, honba, actor)`   | ダブロン時も actor が異なるので衝突しない              |
+| `actions` | `(game_id, kyoku_seq, event_seq)`          | 局内イベント通し番号で一意                             |
+| `dahai`   | `(game_id, kyoku_seq, actor, discard_seq)` | 同局同actorの打牌連番                                  |
 
 **`kyoku` で `bakaze` を省いてはならない。** `(game_id, kyoku, honba)` だと東1局・南1局・西1局が同じキーになって衝突する。実データ（12,188対局）で検証すると 129,179 行が 89,321 行まで潰れ、**約4万行がサイレントに消失する**。`bakaze` を含めると 129,179 行すべてが一意になる。
 
@@ -485,10 +570,10 @@ polars の `write_parquet()` は**追記しない。常に既存ファイルを�
 
 現状の規模では問題にならない。
 
-| テーブル | 行数 | サイズ |
-|---|---|---|
-| `games` | 12,188 | 0.3 MB |
-| `kyoku` | 129,179 | 3.1 MB |
+| テーブル | 行数    | サイズ |
+| -------- | ------- | ------ |
+| `games`  | 12,188  | 0.3 MB |
+| `kyoku`  | 129,179 | 3.1 MB |
 
 ただし天鳳全期間（2009-2026、約250万対局）まで広げると `kyoku` は数千万行・数百MB規模になり、1回の追記に無視できない時間とメモリを要する。**その規模に踏み込む前に次節の構造へ移行すること。**
 
@@ -572,11 +657,11 @@ assert set(g["game_id"]) == files, "game_id 集合が不一致"
 
 ## レイヤー間の変換ツール
 
-| 変換 | ツール | 実装状況 |
-|---|---|---|
-| tenhou.net → Bronze | `tenhou-scraper` (Rust) | 実装済み |
-| Bronze → Silver（バリデーション + Parquet変換） | `pipeline/bronze_to_silver.py` | 実装済み |
-| Silver → cache `shanten` | `pipeline/compute_shanten.py` + mjai-ts | **未実装（必要になったら）** |
+| 変換                                            | ツール                                  | 実装状況                     |
+| ----------------------------------------------- | --------------------------------------- | ---------------------------- |
+| tenhou.net → Bronze                             | `tenhou-scraper` (Rust)                 | 実装済み                     |
+| Bronze → Silver（バリデーション + Parquet変換） | `pipeline/bronze_to_silver.py`          | 実装済み                     |
+| Silver → cache `shanten`                        | `pipeline/compute_shanten.py` + mjai-ts | **未実装（必要になったら）** |
 
 ### `pipeline/bronze_to_silver.py` の実装方針
 
@@ -590,13 +675,13 @@ assert set(g["game_id"]) == files, "game_id 集合が不一致"
 
 ## ストレージサイズ見積もり
 
-| レイヤー | テーブル | 行数目安 | サイズ目安 |
-|---|---|---|---|
-| Bronze | MJSON（天鳳2009-2026） | 250万対局 | 約12GB（既存） |
-| Silver | `games` | 250万行 | 数十MB |
-| Silver | `kyoku` | 〜2500万行 | 数百MB |
-| Silver | `events` | 〜数十億行 | 数十GB（要注意） |
-| cache | `shanten` etc. | 必要分のみ | — |
+| レイヤー | テーブル               | 行数目安   | サイズ目安       |
+| -------- | ---------------------- | ---------- | ---------------- |
+| Bronze   | MJSON（天鳳2009-2026） | 250万対局  | 約12GB（既存）   |
+| Silver   | `games`                | 250万行    | 数十MB           |
+| Silver   | `kyoku`                | 〜2500万行 | 数百MB           |
+| Silver   | `events`               | 〜数十億行 | 数十GB（要注意） |
+| cache    | `shanten` etc.         | 必要分のみ | —                |
 
 ---
 
@@ -604,9 +689,9 @@ assert set(g["game_id"]) == files, "game_id 集合が不一致"
 
 `tenhou.db` はパイプライン進捗管理専用。分析には使わない。
 
-| テーブル | 用途 |
-|---|---|
-| `logs` | 天鳳対局IDの収集・変換状況 |
-| `fetch_state` | 日付別フェッチ済みフラグ |
+| テーブル      | 用途                       |
+| ------------- | -------------------------- |
+| `logs`        | 天鳳対局IDの収集・変換状況 |
+| `fetch_state` | 日付別フェッチ済みフラグ   |
 
 `tenhou.db` には `tenhou-scraper` が作る他ソース向けのテーブルも存在するが、TsumoLake では参照しない（下記参照）。

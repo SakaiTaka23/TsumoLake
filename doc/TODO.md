@@ -18,9 +18,15 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 
 ## 着手順（推奨）
 
-残タスクはいずれも 🟡（中優先度）で緊急性はない。依存関係を考えると以下の順が自然。
+2026-08-17 のスキーマレビューを受けて P0 タスクを追加。依存関係を考えると以下の順が自然。
 
 ```
+⓪-A actions テーブル追加（mjai-py 変更なし・最速）
+        ↓  並行可
+⓪-B reach_junme 追加（mjai-py 3ファイル変更が必要）
+        ↓  並行可
+⓪-C hora_hand / wait_* 追加（pipeline のみ・wait_core.py 正式化）
+        ↓  P0 完了後
 ① to_records.py の残存コード削除
         ↓  同じ mjai-py 内。②のテストが①のリファクタの安全網になる
 ② mjai-py に kakan テストを追加
@@ -30,14 +36,17 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 ④ 日付単位のParquet分割への移行  （天鳳全期間へ拡張する前）
 ```
 
-| 順 | タスク | 対象 | 理由 |
-|---|---|---|---|
-| 1 | `to_records.py` の残存コード削除 | `mjai-py` | 数分で終わる。②と同じ `mjai-py` 内なので文脈を共有できる |
-| 2 | `mjai-py` に kakan テストを追加 | `mjai-py` | ①で消したガードが本当に不要だったことをテストで担保する。順序を逆にすると①の安全性が確認できない |
-| 3 | 翻数・符・役名の再計算（riichienv 連携） | `mjai-py` + `pipeline/` | 分析価値が最も大きい欠損の解消。設計は完了済み（`yaku-recalculation.md`）。①②と同じ `mjai-py` の状態管理を触るので後に置く |
-| 4 | 日付単位のParquet分割への移行 | `pipeline/` + `lake/` | 天鳳全期間（約250万対局）へ拡張する前でよい。現状の12,188対局規模では動機がない |
+| 優先 | タスク | 対象 | mjai-py 変更 | 工数目安 |
+|---|---|---|---|---|
+| P0 | `actions` テーブル追加 | `pipeline/` のみ | **不要** | 半日以内 |
+| P0 | `reach_junme` 追加 | `mjai-py` 3ファイル + `pipeline/` 2ファイル | **必要** | 2〜3時間 |
+| P0 | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/` のみ | **不要** | 半日 |
+| 🟡 | `to_records.py` 残存コード削除 | `pipeline/to_records.py` | 不要 | 数分 |
+| 🟡 | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 不要 | 1時間 |
+| 🟡 | 翻数・符・役名の再計算（riichienv） | `mjai-py` + `pipeline/` | 必要 | 1〜2日 |
+| 🟡 | 日付単位 Parquet 分割への移行 | `pipeline/` + `lake/` | 不要 | 0.5日 |
 
-①②③前半は `mjai-py`、③後半と④は `pipeline/` が対象。①②を1セッションで片付けて、③は独立した1セッション、④は必要になったタイミングにするのが分かりやすい。
+各タスクの変更ファイル一覧は `doc/pipeline.md`「Silver スキーマ拡張の実装スコープ」を参照。
 
 ---
 
@@ -59,6 +68,64 @@ uv run python ../pipeline/bronze_to_silver.py \
 ```
 
 **実装時に発覚した制約**: `_write_parquet()` は read-concat-write 方式のため**同一パーティションへの並行実行でデータが消失する**（実際に130件消失する事故が発生）。詳細と復旧手順（`--repair`）は `doc/data-lake.md` の「Silver Parquet 書き込みの制約と注意点」を参照。
+
+---
+
+---
+
+## 🔴 P0-A: `actions` テーブル追加
+
+**mjai-py 変更: 不要。pipeline 変更のみ。工数: 半日以内。**
+
+`game_to_action_records()` は `pipeline/to_records.py` に実装済み。スキーマ定義と書き出しロジックを追加するだけで Silver に昇格できる。
+
+**変更ファイル:**
+
+| ファイル | 変更内容 |
+|---|---|
+| `pipeline/silver_schema.py` | `ActionSchema` クラスを追加（`doc/silver_schema_review.md` §5 の `ActionSchema` 参照） |
+| `pipeline/bronze_to_silver.py` | `_process_file()` 戻り値を5要素タプルに拡張して `action_records` を追加。`run()` に `actions` パスへの `_write_parquet` 呼び出しを追加。`game_to_action_records` 呼び出し時に `source/game_date/year` を各行に付与 |
+
+**重複排除キー:** `["game_id", "kyoku_seq", "event_seq"]`
+
+**注意:** `game_to_action_records` は `events` と `game_id` の両方を受け取る。`_process_file()` の返り値型注釈も更新すること。
+
+---
+
+## 🔴 P0-B: `KyokuSchema` に `reach_junme` 追加
+
+**mjai-py 変更: 必要（3ファイル）。工数: 2〜3時間。**
+
+`KyokuState.reach_players`（`ReachPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
+
+**変更ファイル:**
+
+| ファイル | 変更内容 |
+|---|---|
+| `mjai-py/src/mjai/state/kyoku_state.py` | `ReachPlayerInfo` データクラスに `junme: int` フィールド追加。`handle()` の `ReachAccepted` 処理（現 :56-63 行）で `junme=self.junme` を渡す |
+| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `reach_junme: list[int] = field(default_factory=list)` 追加 |
+| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時（現 :75-94 行）に `reach_junme=[rp.junme for rp in ks.reach_players]` を追加 |
+| `pipeline/to_records.py` | `game_to_kyoku_records()` の `records.append()` に `"reach_junme": list(kyoku.reach_junme)` を追加 |
+| `pipeline/silver_schema.py` | `KyokuSchema` に `reach_junme: pl.List(pl.Int64) = pa.Field(nullable=False)` 追加 |
+| `mjai-py/tests/` | `KyokuResult.reach_junme` の値が正しいことを確認するテストを追加（リーチあり局で順目が正しく記録されることを検証） |
+
+---
+
+## 🔴 P0-C: `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加
+
+**mjai-py 変更: 不要。pipeline 変更のみ。工数: 半日。**
+
+`game_to_hora_records()` はすでに `events` を受け取って `build_hora_contexts()` で局ごとに走査している。同じループで `GameState` を追跡すれば `hora` イベント時の手牌スナップショットが取れる。待ち形計算は `/tmp/wait_core.py`（テスト済み・8ケース通過）を pipeline に正式配置して呼ぶ。
+
+**変更ファイル:**
+
+| ファイル | 変更内容 |
+|---|---|
+| `pipeline/wait_core.py`（新規） | `/tmp/wait_core.py` を `pipeline/` に移動。`is_winning_hand()`・`waits()`・`classify_wait()` を提供 |
+| `pipeline/to_records.py` | `game_to_hora_records()` に events 走査ループを追加（`build_hora_contexts` と並走させるか統合）。`hora` イベント時に `state.tehai_state.get()[actor]` から `hora_hand` を取得。`wait_core.waits()`/`classify_wait()` を呼んで `wait_tiles`/`wait_type` を追加 |
+| `pipeline/silver_schema.py` | `HoraSchema` に以下3フィールドを追加: `hora_hand: pl.List(pl.String)`（nullable=False）、`wait_tiles: pl.List(pl.String)`（nullable=False）、`wait_type: str`（nullable=True） |
+
+**注意:** `hora_hand` は副露数によって 14 枚未満になるケースがある（副露ごとに 3〜4 枚が hand 外）。`wait_core.waits()` は副露数を引数に取るため、`actor_fuuro_count` も同時に取得して渡すこと。
 
 ---
 
@@ -118,6 +185,21 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 **注意**: 4 が通るまで 5 に進まないこと。検証なしで役カラムを Silver に流すと、間違った翻数が「正しいデータ」として分析に混入する。`outcome_hora_verified` 列は必須（0.01%の不一致・0.07%の評価失敗を分析側で除外するため）。
 
 **満たせないもの**: `ryukyoku_reason` は原理的に復元不可能。ダブル役満／数え役満のルール差は `room_id` からの推定に留まる（`yaku-recalculation.md` §6）。
+
+---
+
+## 🟡 ⑤ Pandera スキーマから DBML 自動生成
+
+**対象**: `pipeline/silver_schema.py` → `doc/schema.dbml`（新規）
+
+`silver_schema.py` の `DataFrameModel` サブクラスを inspect して DBML を出力するスクリプトを `pipeline/gen_dbml.py` として追加する。スキーマと doc の二重管理をなくすことが目的。
+
+生成した DBML は `dbdocs build doc/schema.dbml` で Swagger UI 風の Web ページとして公開できる（サーバー不要・CLI のみ）。
+
+**やること:**
+- `pipeline/gen_dbml.py` を新規作成（Pandera の `DataFrameModel` → DBML 変換）
+- `doc/schema.dbml` を生成物として出力
+- 必要なら `dbdocs` の CLI セットアップ手順を `doc/operations.md` に追記
 
 ---
 

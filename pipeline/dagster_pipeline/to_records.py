@@ -1,0 +1,582 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from mjai.state.game_state import GameState
+from mjai.state.tehai_state import sort_hand
+
+if TYPE_CHECKING:
+    from mjai.processor.models import GameResult
+    from mjai.types.events import Event
+
+try:
+    from mjai.yaku import (
+        HoraContext,
+        YakuResult,
+        build_hora_contexts,
+        evaluate_hora,
+        verify_against_deltas,
+    )
+
+    _yaku_available = True
+except ImportError:
+    _yaku_available = False
+
+
+def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
+    records = []
+    for kyoku in result.kyoku_results:
+        scores_before = list(kyoku.scores_before)
+        scores_after = list(kyoku.scores_after)
+        deltas = [scores_after[i] - scores_before[i] for i in range(4)]
+
+        hora_tile: str | None = None
+        hora_is_ron: bool | None = None
+        hora_winners: list[int] = []
+        if kyoku.hora_list:
+            hora_tile = kyoku.hora_list[0].hora_tile
+            hora_is_ron = kyoku.hora_list[0].is_ron
+            hora_winners = [h.actor for h in kyoku.hora_list]
+
+        records.append(
+            {
+                "bakaze": kyoku.bakaze,
+                "kyoku": kyoku.kyoku,
+                "honba": kyoku.honba,
+                "kyotaku": kyoku.kyotaku,
+                "oya": kyoku.oya,
+                "scores_before": list(kyoku.scores_before),
+                "scores_after": list(kyoku.scores_after),
+                "is_hora": len(kyoku.hora_list) > 0,
+                "is_ryukyoku": kyoku.is_ryukyoku,
+                "dora_markers": list(kyoku.dora_markers),
+                "junme_final": kyoku.junme_final,
+                "num_reach_players": kyoku.num_reach_players,
+                "reach_player_ids": list(kyoku.reach_player_ids),
+                "num_kans": kyoku.num_kans,
+                "total_discards": kyoku.total_discards,
+                "deltas": deltas,
+                "hora_tile": hora_tile,
+                "hora_is_ron": hora_is_ron,
+                "hora_winners": hora_winners,
+                "ura_dora_markers": list(kyoku.ura_dora_markers),
+            }
+        )
+    return records
+
+
+def game_to_hora_records(
+    result: GameResult, events: list[Event] | None = None
+) -> list[dict[str, Any]]:
+    contexts: list[list[Any]] = []
+    if _yaku_available and events is not None:
+        contexts = build_hora_contexts(events)
+
+    records = []
+    for kyoku_idx, kyoku in enumerate(result.kyoku_results):
+        kyoku_contexts = contexts[kyoku_idx] if kyoku_idx < len(contexts) else []
+        is_double_ron = len(kyoku.hora_list) > 1
+
+        for hora_idx, hora in enumerate(kyoku.hora_list):
+            ctx: Any = kyoku_contexts[hora_idx] if hora_idx < len(kyoku_contexts) else None
+
+            outcome_hora_han: int | None = None
+            outcome_hora_fu: int | None = None
+            outcome_hora_yaku: list[str] = []
+            outcome_hora_points: int | None = None
+            outcome_hora_verified: bool = False
+
+            if _yaku_available and ctx is not None:
+                try:
+                    yaku_result = evaluate_hora(ctx)
+                    outcome_hora_han = yaku_result.han
+                    outcome_hora_fu = yaku_result.fu
+                    outcome_hora_yaku = list(yaku_result.yaku)
+                    outcome_hora_points = yaku_result.hora_points
+                    if not is_double_ron:
+                        actor_delta = hora.deltas[hora.actor]
+                        outcome_hora_verified = verify_against_deltas(ctx, yaku_result, actor_delta)
+                except Exception:
+                    pass
+
+            records.append(
+                {
+                    "bakaze": kyoku.bakaze,
+                    "kyoku": kyoku.kyoku,
+                    "honba": kyoku.honba,
+                    "actor": hora.actor,
+                    "target": hora.target,
+                    "is_ron": hora.is_ron,
+                    "hora_tile": hora.hora_tile,
+                    "deltas": list(hora.deltas),
+                    "ura_dora": list(hora.ura_dora),
+                    "outcome_hora_han": outcome_hora_han,
+                    "outcome_hora_fu": outcome_hora_fu,
+                    "outcome_hora_yaku": outcome_hora_yaku,
+                    "outcome_hora_points": outcome_hora_points,
+                    "outcome_hora_verified": outcome_hora_verified,
+                }
+            )
+    return records
+
+
+def _is_dora(tile: str, actual_doras: list[str]) -> bool:
+    """赤五牌を含む実ドラ判定。"""
+    if tile in actual_doras:
+        return True
+    # 赤五牌はドラ扱い
+    if tile in ("5mr", "5pr", "5sr"):
+        return True
+    return False
+
+
+def _count_dora_in_tiles(tiles: list[str], actual_doras: list[str]) -> int:
+    return sum(1 for t in tiles if _is_dora(t, actual_doras))
+
+
+def game_to_dahai_records(
+    result: GameResult, events: list[Event], game_id: str = ""
+) -> list[dict[str, Any]]:
+    """1打牌1行のレコードリストを返す。"""
+    records: list[dict[str, Any]] = []
+
+    kyoku_seq = -1
+    state: GameState | None = None
+    # row buffer (rows appended during kyoku, outcome patched at end_kyoku)
+    row_buf: list[dict[str, Any]] = []
+
+    # reach_pending: リーチ宣言後の次の dahai を is_reach_discard=True にするフラグ
+    reach_pending: bool = False
+
+    for event in events:
+        if event.type == "start_kyoku":
+            kyoku_seq += 1
+            state = GameState(event)
+            row_buf = []
+            reach_pending = False
+
+        elif event.type in ("start_game", "end_game"):
+            continue
+
+        elif event.type == "end_kyoku":
+            # アウトカムをパッチ
+            ks = state.kyoku_state if state else None
+            kawa_state = state.kawa_state if state else None
+
+            if ks is not None and kawa_state is not None:
+                outcome_deltas = [0, 0, 0, 0]
+                for hp in ks.hora_players:
+                    for i in range(4):
+                        outcome_deltas[i] += hp.deltas[i]
+
+                # 各打牌について outcome_tile_was_called / outcome_tile_called_by を解決
+                for buf_idx, (actor, discard_seq) in zip(
+                    range(len(row_buf)), _iter_dahai_buf_meta(row_buf)
+                ):
+                    naki_calls = kawa_state.get_naki_calls(actor)
+                    called_by: int | None = None
+                    was_called = False
+                    for seq, caller, _call_type in naki_calls:
+                        if seq == discard_seq:
+                            was_called = True
+                            called_by = caller
+                            break
+                    row_buf[buf_idx]["outcome_tile_was_called"] = was_called
+                    row_buf[buf_idx]["outcome_tile_called_by"] = called_by
+
+            records.extend(row_buf)
+            row_buf = []
+            state = None
+            reach_pending = False
+
+        else:
+            if state is None:
+                continue
+
+            # reach フラグ管理（state.handle の前に確認）
+            is_reach_discard = False
+            if event.type == "reach":
+                reach_pending = True
+            elif event.type == "dahai":
+                if reach_pending:
+                    is_reach_discard = True
+                    reach_pending = False
+
+            if event.type == "dahai":
+                actor = event.actor
+                pai = event.pai
+
+                # スナップショット (handle 前)
+                scores = list(state.score_state.get())
+                actual_doras = state.dora_state.get_actual_dora()
+                hands = state.tehai_state.get()
+                hand = hands[actor]
+                kawas = state.kawa_state.get_kawas()
+                kawa_lengths = [len(kawas[p].sutehai) for p in range(4)]
+
+                # tehai_before: ツモ牌があれば手牌に加える
+                if hand.tsumo is not None:
+                    tsumo_tile: str | None = hand.tsumo
+                    tehai_before = sort_hand(list(hand.tehai) + [hand.tsumo])
+                else:
+                    tsumo_tile = None
+                    tehai_before = sort_hand(list(hand.tehai))
+
+                tehai_after_list = list(tehai_before)
+                try:
+                    tehai_after_list.remove(pai)
+                except ValueError:
+                    pass
+                tehai_after = sort_hand(tehai_after_list)
+
+                score_actor = scores[actor]
+                score_max_opponent = max(scores[i] for i in range(4) if i != actor)
+                dora_count_in_discard = 1 if _is_dora(pai, actual_doras) else 0
+
+                # handle 前の sutehai 長 = この打牌の discard_seq
+                discard_seq = len(kawas[actor].sutehai)
+
+                row: dict[str, Any] = {
+                    "game_id": game_id,
+                    "kyoku_seq": kyoku_seq,
+                    "actor": actor,
+                    "pai": pai,
+                    "tsumogiri": event.tsumogiri,
+                    "tsumo_tile": tsumo_tile,
+                    "tehai_before": tehai_before,
+                    "tehai_after": tehai_after,
+                    "score_actor": score_actor,
+                    "score_max_opponent": score_max_opponent,
+                    "dora_count_in_discard": dora_count_in_discard,
+                    "is_reach_discard": is_reach_discard,
+                    "kawa_lengths": kawa_lengths,
+                    # アウトカム: end_kyoku でパッチ
+                    "outcome_tile_was_called": False,
+                    "outcome_tile_called_by": None,
+                    # buf meta (パッチ時参照用)
+                    "_actor": actor,
+                    "_discard_seq": discard_seq,
+                }
+                row_buf.append(row)
+
+            state.handle(event)
+
+    return records
+
+
+def _iter_dahai_buf_meta(
+    row_buf: list[dict[str, Any]],
+) -> list[tuple[int, int]]:
+    return [(row["_actor"], row["_discard_seq"]) for row in row_buf]
+
+
+def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
+    types = []
+    for f in fuuros:
+        if isinstance(f, dict):
+            types.append(f.get("type", ""))
+        else:
+            types.append(f.type)
+    return types
+
+
+def game_to_action_records(
+    result: GameResult,
+    events: list[Event],
+    game_id: str = "",
+) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    kyoku_seq = -1
+    state: GameState | None = None
+    kyoku_buf: list[dict[str, Any]] = []
+    event_seq = 0
+    ryukyoku_deltas: tuple[int, int, int, int] | None = None
+
+    hora_contexts: list[list[Any]] = []
+    if _yaku_available:
+        hora_contexts = build_hora_contexts(events)
+    hora_index_in_kyoku: int = 0
+
+    ACTION_TYPES = frozenset(
+        {
+            "tsumo",
+            "dahai",
+            "chi",
+            "pon",
+            "daiminkan",
+            "ankan",
+            "kakan",
+            "reach",
+            "reach_accepted",
+            "hora",
+            "ryukyoku",
+        }
+    )
+
+    for event in events:
+        if event.type == "start_game":
+            continue
+
+        if event.type == "start_kyoku":
+            kyoku_seq += 1
+            state = GameState(event)
+            kyoku_buf = []
+            event_seq = 0
+            ryukyoku_deltas = None
+            hora_index_in_kyoku = 0
+            continue
+
+        if event.type == "end_kyoku":
+            if state is None:
+                continue
+            ks = state.kyoku_state
+            is_hora = len(ks.hora_players) > 0
+            outcome_hora_winners = [hp.player_id for hp in ks.hora_players]
+            outcome_deltas = [0, 0, 0, 0]
+            if is_hora:
+                for hp in ks.hora_players:
+                    for j in range(4):
+                        outcome_deltas[j] += hp.deltas[j]
+            elif ryukyoku_deltas is not None:
+                outcome_deltas = list(ryukyoku_deltas)
+
+            for row in kyoku_buf:
+                row["outcome_is_hora"] = is_hora
+                row["outcome_hora_winners"] = list(outcome_hora_winners)
+                row["outcome_deltas"] = list(outcome_deltas)
+                a = row["actor"]
+                row["outcome_delta_actor"] = outcome_deltas[a] if a is not None else None
+
+            records.extend(kyoku_buf)
+            state = None
+            continue
+
+        if event.type == "end_game":
+            continue
+
+        if state is None:
+            continue
+
+        if event.type == "ryukyoku":
+            ryukyoku_deltas = event.deltas
+
+        if event.type in ACTION_TYPES:
+            ks = state.kyoku_state
+            ss = state.score_state
+            ds = state.dora_state
+            kws = state.kawa_state
+            ts = state.tehai_state
+
+            scores = list(ss.get())
+            remaining = kws.remaining
+            is_haitei_hotei = kws.is_haitei_hotei
+            dora_markers = list(ds.get())
+            actual_doras = ds.get_actual_dora()
+
+            actor: int | None = getattr(event, "actor", None)
+
+            if actor is not None:
+                hand_state = ts.get()[actor]
+                tehai = list(hand_state.tehai)
+                tsumo = hand_state.tsumo
+                full_hand = sort_hand(tehai + ([tsumo] if tsumo is not None else []))
+                dora_count_in_hand = _count_dora_in_tiles(
+                    tehai + ([tsumo] if tsumo is not None else []),
+                    actual_doras,
+                )
+                actor_fuuro_count = len(hand_state.fuuros)
+                actor_fuuro_types = _get_fuuro_types(hand_state.fuuros)
+                actor_wind: str | None = ks.wind(actor)
+            else:
+                full_hand = []
+                dora_count_in_hand = 0
+                actor_fuuro_count = 0
+                actor_fuuro_types = []
+                actor_wind = None
+
+            kawas = kws.get_kawas()
+            all_kawa_lengths = [len(k.sutehai) for k in kawas]
+
+            reach_player_ids = {rp.player_id for rp in ks.reach_players}
+            reach_bitmask = sum(1 << pid for pid in reach_player_ids)
+            ipatsu_bitmask = sum(1 << rp.player_id for rp in ks.reach_players if rp.is_ipatsu)
+            actor_in_reach = bool(actor is not None and actor in reach_player_ids)
+
+            actor_reach_index: int | None = None
+            if actor is not None and kawas[actor].reach_index is not None:
+                actor_reach_index = kawas[actor].reach_index
+
+            is_tenchiho_actor: bool | None = ks.is_tenchiho[actor] if actor is not None else None
+
+            target: int | None = getattr(event, "target", None)
+            pai: str | None = getattr(event, "pai", None)
+            if event.type in ("reach", "reach_accepted", "ryukyoku"):
+                pai = None
+            tsumogiri: bool | None = event.tsumogiri if event.type == "dahai" else None
+            consumed: list[str] | None = None
+            if event.type in ("chi", "pon", "daiminkan", "ankan", "kakan"):
+                consumed = list(getattr(event, "consumed", []))
+
+            is_double_ron = event.type == "hora" and len(ks.hora_players) > 0
+
+            outcome_hora_han: int | None = None
+            outcome_hora_fu: int | None = None
+            outcome_hora_yaku: list[str] = []
+            outcome_hora_points: int | None = None
+            outcome_hora_verified: bool = False
+
+            if event.type == "hora":
+                kyoku_hora_ctxs = hora_contexts[kyoku_seq] if kyoku_seq < len(hora_contexts) else []
+                ctx = (
+                    kyoku_hora_ctxs[hora_index_in_kyoku]
+                    if hora_index_in_kyoku < len(kyoku_hora_ctxs)
+                    else None
+                )
+                if _yaku_available and ctx is not None:
+                    try:
+                        yaku_result = evaluate_hora(ctx)
+                        outcome_hora_han = yaku_result.han
+                        outcome_hora_fu = yaku_result.fu
+                        outcome_hora_yaku = list(yaku_result.yaku)
+                        outcome_hora_points = yaku_result.hora_points
+                        if not is_double_ron:
+                            hora_deltas = getattr(event, "deltas", None)
+                            if hora_deltas is not None and actor is not None:
+                                actor_delta = hora_deltas[actor]
+                                outcome_hora_verified = verify_against_deltas(
+                                    ctx, yaku_result, actor_delta
+                                )
+                    except Exception:
+                        pass
+                hora_index_in_kyoku += 1
+
+            row: dict[str, Any] = {
+                "game_id": game_id,
+                "kyoku_seq": kyoku_seq,
+                "bakaze": ks.bakaze,
+                "kyoku": ks.kyoku,
+                "honba": ks.honba,
+                "kyotaku": ks.kyotaku,
+                "oya": ks.oya,
+                "junme": ks.junme,
+                "event_seq": event_seq,
+                "action_type": event.type,
+                "actor": actor,
+                "target": target,
+                "pai": pai,
+                "tsumogiri": tsumogiri,
+                "consumed": consumed,
+                "is_double_ron": is_double_ron,
+                "scores": scores,
+                "remaining": remaining,
+                "is_haitei_hotei": is_haitei_hotei,
+                "dora_markers": dora_markers,
+                "dora_count_in_hand": dora_count_in_hand,
+                "actor_tehai": full_hand,
+                "actor_fuuro_count": actor_fuuro_count,
+                "actor_fuuro_types": actor_fuuro_types,
+                "all_kawa_lengths": all_kawa_lengths,
+                "actor_reach_index": actor_reach_index,
+                "reach_bitmask": reach_bitmask,
+                "ipatsu_bitmask": ipatsu_bitmask,
+                "actor_in_reach": actor_in_reach,
+                "actor_wind": actor_wind,
+                "is_chankan_rinshan": ks.is_chankan_rinshan,
+                "is_tenchiho_actor": is_tenchiho_actor,
+                "outcome_is_hora": False,
+                "outcome_hora_winners": [],
+                "outcome_deltas": [0, 0, 0, 0],
+                "outcome_delta_actor": None,
+                "outcome_hora_han": outcome_hora_han,
+                "outcome_hora_fu": outcome_hora_fu,
+                "outcome_hora_yaku": outcome_hora_yaku,
+                "outcome_hora_points": outcome_hora_points,
+                "outcome_hora_verified": outcome_hora_verified,
+            }
+            kyoku_buf.append(row)
+            event_seq += 1
+
+        state.handle(event)
+
+    return records
+
+
+def game_to_kawa_records(
+    result: GameResult,
+    events: list[Event],
+    game_id: str = "",
+) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    kyoku_seq = -1
+    state: GameState | None = None
+    kawa_bufs: list[list[dict[str, Any]]] = []
+    discard_seqs: list[int] = []
+    is_reach_pending: list[bool] = []
+
+    for event in events:
+        if event.type == "start_game":
+            continue
+
+        if event.type == "start_kyoku":
+            kyoku_seq += 1
+            state = GameState(event)
+            kawa_bufs = [[] for _ in range(4)]
+            discard_seqs = [0, 0, 0, 0]
+            is_reach_pending = [False, False, False, False]
+            event_seq = 0
+            continue
+
+        if event.type == "end_kyoku":
+            if state is None:
+                continue
+            kws = state.kawa_state
+            for pid in range(4):
+                naki_map: dict[int, tuple[int, str]] = {
+                    ds: (caller, ctype) for ds, caller, ctype in kws.get_naki_calls(pid)
+                }
+                for row in kawa_bufs[pid]:
+                    ds_key = row["discard_seq"]
+                    if ds_key in naki_map:
+                        caller, ctype = naki_map[ds_key]
+                        row["was_called"] = True
+                        row["called_by"] = caller
+                        row["call_type"] = ctype
+            for pid in range(4):
+                records.extend(kawa_bufs[pid])
+            state = None
+            continue
+
+        if event.type == "end_game":
+            continue
+
+        if state is None:
+            continue
+
+        if event.type == "reach":
+            is_reach_pending[event.actor] = True
+
+        elif event.type == "dahai":
+            actor = event.actor
+            is_reach_discard = is_reach_pending[actor]
+            is_reach_pending[actor] = False
+
+            kawa_row: dict[str, Any] = {
+                "game_id": game_id,
+                "kyoku_seq": kyoku_seq,
+                "player_id": actor,
+                "discard_seq": discard_seqs[actor],
+                "tile": event.pai,
+                "event_seq": event_seq,
+                "tsumogiri": event.tsumogiri,
+                "is_reach_discard": is_reach_discard,
+                "was_called": False,
+                "called_by": None,
+                "call_type": None,
+            }
+            kawa_bufs[actor].append(kawa_row)
+            discard_seqs[actor] += 1
+
+        state.handle(event)
+        event_seq += 1
+
+    return records

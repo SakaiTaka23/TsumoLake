@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from dagster_pipeline.to_records import game_to_action_records, game_to_dahai_records
 from mjai import parse_mjson_lines, process_game
 from mjai.types.events import (
     Dahai,
@@ -15,7 +16,6 @@ from mjai.types.events import (
     StartKyoku,
     Tsumo,
 )
-from to_records import game_to_action_records, game_to_dahai_records
 
 FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 
@@ -295,9 +295,8 @@ class TestOutcomeTileCalledBy:
 
     def test_called_by_pon(self):
         """ポン: was_called=True で call_type が記録される（kawa_records 経由で確認）。"""
+        from dagster_pipeline.to_records import game_to_kawa_records
         from mjai.types.events import Pon
-
-        from to_records import game_to_kawa_records
 
         events = [
             _sg(),

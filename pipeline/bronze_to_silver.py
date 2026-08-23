@@ -13,7 +13,7 @@ from pathlib import Path
 
 import polars as pl
 from mjai import parse_mjson_lines, process_game
-from to_records import game_to_hora_records, game_to_kyoku_records
+from to_records import game_to_action_records, game_to_hora_records, game_to_kyoku_records
 from tqdm import tqdm
 
 RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
@@ -24,6 +24,7 @@ RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
 GAMES_KEY = ["game_id"]
 KYOKU_KEY = ["game_id", "bakaze", "kyoku", "honba"]
 HORA_KEY = ["game_id", "bakaze", "kyoku", "honba", "actor"]
+ACTION_KEY = ["game_id", "kyoku_seq", "event_seq"]
 
 
 def _normalize_df_tiles(df: pl.DataFrame) -> pl.DataFrame:
@@ -88,8 +89,8 @@ def _process_file(
     path: Path,
     source: str,
     quarantine_dir: Path,
-) -> tuple[dict | None, list[dict] | None, list[dict] | None, list[str]]:
-    """1ファイルを処理して (game_record, kyoku_records, hora_records, bad_lines) を返す。"""
+) -> tuple[dict | None, list[dict] | None, list[dict] | None, list[dict] | None, list[str]]:
+    """1ファイルを処理して (game_record, kyoku_records, hora_records, action_records, bad_lines) を返す。"""
     game_id = path.stem
     year = _year_from_id(game_id)
     game_date = _game_date_from_id(game_id)
@@ -112,7 +113,7 @@ def _process_file(
         _write_quarantine(quarantine_dir, game_id, year, bad_lines)
 
     if not good_lines:
-        return None, None, None, bad_lines
+        return None, None, None, None, bad_lines
 
     try:
         events = parse_mjson_lines("\n".join(good_lines))
@@ -120,7 +121,7 @@ def _process_file(
     except Exception:
         # パース・処理自体に失敗した場合はファイル全体を quarantine
         _write_quarantine(quarantine_dir, game_id, year, raw_lines)
-        return None, None, None, raw_lines
+        return None, None, None, None, raw_lines
 
     # games レコード
     game_rec = {
@@ -152,7 +153,14 @@ def _process_file(
         rec["game_date"] = game_date
         rec["year"] = year
 
-    return game_rec, kyoku_recs, hora_recs, bad_lines
+    # action レコード (game_id/source/game_date/year を付与)
+    action_recs = game_to_action_records(result, events, game_id=game_id)
+    for rec in action_recs:
+        rec["source"] = source
+        rec["game_date"] = game_date
+        rec["year"] = year
+
+    return game_rec, kyoku_recs, hora_recs, action_recs, bad_lines
 
 
 def _write_parquet(
@@ -227,13 +235,14 @@ def run(
     game_records: list[dict] = []
     kyoku_records: list[dict] = []
     hora_records: list[dict] = []
+    action_records: list[dict] = []
     newly_processed: set[str] = set()
     quarantine_count = 0
     skipped: list[tuple[str, str]] = []
 
     for path in tqdm(pending, desc="Processing", unit="file"):
         try:
-            game_rec, kyoku_recs, hora_recs, bad_lines = _process_file(path, source, quarantine_dir)
+            game_rec, kyoku_recs, hora_recs, action_recs, bad_lines = _process_file(path, source, quarantine_dir)
         except ValueError as e:
             # game_id が天鳳形式でない等。1ファイルの失敗で全体を止めない
             skipped.append((path.name, str(e)))
@@ -246,6 +255,7 @@ def run(
             game_records.append(game_rec)
             kyoku_records.extend(kyoku_recs or [])
             hora_records.extend(hora_recs or [])
+            action_records.extend(action_recs or [])
             newly_processed.add(path.stem)
 
     print(f"\n成功: {len(game_records)} ゲーム, quarantine 行数: {quarantine_count}")
@@ -268,12 +278,14 @@ def run(
         g_rows = [r for r in game_records if r["year"] == yr]
         k_rows = [r for r in kyoku_records if r["year"] == yr]
         h_rows = [r for r in hora_records if r["year"] == yr]
+        a_rows = [r for r in action_records if r["year"] == yr]
 
         games_df = _normalize_df_tiles(pl.DataFrame(g_rows))
         kyoku_df = _normalize_df_tiles(pl.DataFrame(k_rows)) if k_rows else pl.DataFrame()
         hora_df = _normalize_df_tiles(pl.DataFrame(h_rows)) if h_rows else pl.DataFrame()
+        action_df = _normalize_df_tiles(pl.DataFrame(a_rows)) if a_rows else pl.DataFrame()
 
-        from silver_schema import GamesSchema, HoraSchema, KyokuSchema
+        from silver_schema import ActionSchema, GamesSchema, HoraSchema, KyokuSchema
 
         part = f"source={source}/year={yr}"
         games_path = lake_root / "silver" / "games" / part / "data.parquet"
@@ -289,6 +301,11 @@ def run(
             hora_path = lake_root / "silver" / "hora" / part / "data.parquet"
             _write_parquet(hora_df, hora_path, schema_cls=HoraSchema, unique_subset=HORA_KEY)
             print(f"  hora   → {hora_path} ({len(hora_df)} rows 追加)")
+
+        if not action_df.is_empty():
+            action_path = lake_root / "silver" / "actions" / part / "data.parquet"
+            _write_parquet(action_df, action_path, schema_cls=ActionSchema, unique_subset=ACTION_KEY)
+            print(f"  actions → {action_path} ({len(action_df)} rows 追加)")
 
     # 処理済み ID を保存
     processed_ids |= newly_processed

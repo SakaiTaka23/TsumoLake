@@ -72,3 +72,58 @@ class HoraSchema(pa.DataFrameModel):
 
     class Config:
         coerce = True
+
+
+class ActionSchema(pa.DataFrameModel):
+    # 識別子
+    game_id: str = pa.Field(nullable=False)
+    source: str = pa.Field(nullable=False)
+    game_date: str = pa.Field(nullable=False)
+    year: int = pa.Field(nullable=False)
+    kyoku_seq: int = pa.Field(ge=0, nullable=False)
+    event_seq: int = pa.Field(ge=0, nullable=False)
+    # 局メタ
+    bakaze: str = pa.Field(nullable=False)
+    kyoku: int = pa.Field(ge=1, nullable=False)
+    honba: int = pa.Field(ge=0, nullable=False)
+    kyotaku: int = pa.Field(ge=0, nullable=False)
+    oya: int = pa.Field(ge=0, le=3, nullable=False)
+    junme: int = pa.Field(ge=0, nullable=False)
+    # アクション
+    action_type: str = pa.Field(nullable=False)
+    actor: int = pa.Field(ge=0, le=3, nullable=True)
+    target: int = pa.Field(ge=0, le=3, nullable=True)
+    pai: str = pa.Field(nullable=True)
+    tsumogiri: bool = pa.Field(nullable=True)
+    consumed: pl.List(pl.String) = pa.Field(nullable=True)
+    is_double_ron: bool = pa.Field(nullable=False)
+    # 状態スナップショット
+    scores: pl.List(pl.Int64) = pa.Field(nullable=False)
+    remaining: int = pa.Field(ge=0, nullable=False)
+    is_haitei_hotei: bool = pa.Field(nullable=False)
+    dora_markers: pl.List(pl.String) = pa.Field(nullable=False)
+    dora_count_in_hand: int = pa.Field(ge=0, nullable=False)
+    actor_tehai: pl.List(pl.String) = pa.Field(nullable=False)
+    actor_fuuro_count: int = pa.Field(ge=0, nullable=False)
+    actor_fuuro_types: pl.List(pl.String) = pa.Field(nullable=False)
+    all_kawa_lengths: pl.List(pl.Int64) = pa.Field(nullable=False)
+    actor_reach_index: int = pa.Field(ge=0, nullable=True)
+    reach_bitmask: int = pa.Field(ge=0, le=15, nullable=False)
+    ipatsu_bitmask: int = pa.Field(ge=0, le=15, nullable=False)
+    actor_in_reach: bool = pa.Field(nullable=False)
+    actor_wind: str = pa.Field(nullable=True)
+    is_chankan_rinshan: bool = pa.Field(nullable=False)
+    is_tenchiho_actor: bool = pa.Field(nullable=True)
+    # アウトカム
+    outcome_is_hora: bool = pa.Field(nullable=False)
+    outcome_hora_winners: pl.List(pl.Int64) = pa.Field(nullable=False)
+    outcome_deltas: pl.List(pl.Int64) = pa.Field(nullable=False)
+    outcome_delta_actor: int = pa.Field(nullable=True)
+    outcome_hora_han: int = pa.Field(nullable=True)
+    outcome_hora_fu: int = pa.Field(nullable=True)
+    outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=False)
+    outcome_hora_points: int = pa.Field(nullable=True)
+    outcome_hora_verified: bool = pa.Field(nullable=False)
+
+    class Config:
+        coerce = True

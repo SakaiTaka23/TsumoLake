@@ -4,6 +4,9 @@
 # データ本体（大量ファイル）
 lake/
 
+# Dagster
+.dagster/
+
 # Python
 .venv/
 **/.venv/

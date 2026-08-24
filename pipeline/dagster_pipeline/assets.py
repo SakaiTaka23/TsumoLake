@@ -1,5 +1,6 @@
 import json
 import os
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -36,28 +37,53 @@ def _room_id_from_id(game_id: str) -> Optional[str]:
     return parts[1] if len(parts) >= 2 else None
 
 
-def _bronze_root() -> Path:
+def _bronze_root(year: str) -> Path:
     return Path(
         os.environ.get(
             "TSUMOLAKE_BRONZE_ROOT",
-            str(Path(__file__).parent.parent.parent / "lake" / "bronze" / "landing" / "tenhou" / "2026"),
+            str(
+                Path(__file__).parent.parent.parent
+                / "lake"
+                / "bronze"
+                / "landing"
+                / "tenhou"
+                / year
+            ),  # noqa: E501
         )
     )
 
 
-def _load_bronze_files(date_str: str):
-    """date_str (YYYYMMDD) に対応する Bronze .mjson ファイルを処理して返す。"""
+def _quarantine_root() -> Path:
+    return Path(
+        os.environ.get(
+            "TSUMOLAKE_QUARANTINE_ROOT",
+            str(Path(__file__).parent.parent.parent / "lake" / "quarantine"),
+        )
+    )
+
+
+def _load_bronze_files(date_str: str, context: AssetExecutionContext):
+    """date_str (YYYYMMDD) に対応する Bronze .mjson ファイルを処理して返す。
+
+    失敗ファイルは quarantine に退避し、context.log に記録する。
+    """
     from mjai import parse_mjson_lines, process_game
 
-    bronze_root = _bronze_root()
+    bronze_root = _bronze_root(date_str[:4])
+    quarantine_dir = _quarantine_root() / "tenhou" / date_str[:4]
     results = []
+    total = 0
+    failed = 0
+
     for path in sorted(bronze_root.glob(f"{date_str}*.mjson")):
         game_id = path.stem
         year = int(date_str[:4])
         month = int(date_str[4:6])
+        total += 1
 
         raw_lines = path.read_text(encoding="utf-8").splitlines()
         good_lines = []
+        bad_lines = []
         for raw in raw_lines:
             raw = raw.strip()
             if not raw:
@@ -66,17 +92,39 @@ def _load_bronze_files(date_str: str):
                 json.loads(raw)
                 good_lines.append(raw)
             except json.JSONDecodeError:
-                pass
+                bad_lines.append(raw)
+
+        if bad_lines:
+            qpath = quarantine_dir / f"{game_id}.jsonl"
+            qpath.parent.mkdir(parents=True, exist_ok=True)
+            qpath.write_text("\n".join(bad_lines), encoding="utf-8")
+            context.log.warning(
+                f"quarantine: {game_id} — JSON 不正行 {len(bad_lines)} 件 → {qpath}"
+            )
 
         if not good_lines:
+            failed += 1
+            context.log.warning(f"skip: {game_id} — 有効行なし")
             continue
+
         try:
             events = parse_mjson_lines("\n".join(good_lines))
             result = process_game(events)
         except Exception:
+            failed += 1
+            qpath = quarantine_dir / f"{game_id}.jsonl"
+            qpath.parent.mkdir(parents=True, exist_ok=True)
+            qpath.write_text("\n".join(raw_lines), encoding="utf-8")
+            context.log.error(
+                f"quarantine: {game_id} — parse/process 失敗\n{traceback.format_exc()}"
+            )
             continue
 
         results.append((game_id, date_str, year, month, result, events))
+
+    context.log.info(
+        f"bronze {date_str}: {total} ファイル中 {len(results)} 件成功, {failed} 件失敗"
+    )
     return results
 
 
@@ -89,7 +137,7 @@ def _load_bronze_files(date_str: str):
 def games(context: AssetExecutionContext) -> pl.DataFrame:
     date_str = context.partition_key.replace("-", "")
     rows = []
-    for game_id, game_date, year, _month, result, _ in _load_bronze_files(date_str):
+    for game_id, game_date, year, _month, result, _ in _load_bronze_files(date_str, context):
         rows.append(
             {
                 "game_id": game_id,
@@ -120,13 +168,14 @@ def games(context: AssetExecutionContext) -> pl.DataFrame:
 def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
     date_str = context.partition_key.replace("-", "")
     rows = []
-    for game_id, game_date, year, _month, result, _ in _load_bronze_files(date_str):
+    for game_id, game_date, year, month, result, _ in _load_bronze_files(date_str, context):
         recs = game_to_kyoku_records(result)
         for rec in recs:
             rec["game_id"] = game_id
             rec["source"] = "tenhou"
             rec["game_date"] = game_date
             rec["year"] = year
+            rec["month"] = month
         rows.extend(recs)
     if not rows:
         return pl.DataFrame()
@@ -144,7 +193,7 @@ def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
 def hora(context: AssetExecutionContext) -> pl.DataFrame:
     date_str = context.partition_key.replace("-", "")
     rows = []
-    for game_id, game_date, year, _month, result, events in _load_bronze_files(date_str):
+    for game_id, game_date, year, _month, result, events in _load_bronze_files(date_str, context):
         recs = game_to_hora_records(result, events)
         for rec in recs:
             rec["game_id"] = game_id
@@ -168,7 +217,7 @@ def hora(context: AssetExecutionContext) -> pl.DataFrame:
 def actions(context: AssetExecutionContext) -> pl.DataFrame:
     date_str = context.partition_key.replace("-", "")
     rows = []
-    for game_id, game_date, year, month, result, events in _load_bronze_files(date_str):
+    for game_id, game_date, year, month, result, events in _load_bronze_files(date_str, context):
         recs = game_to_action_records(result, events, game_id=game_id)
         for rec in recs:
             rec["source"] = "tenhou"

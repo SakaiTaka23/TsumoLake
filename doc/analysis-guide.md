@@ -101,8 +101,8 @@ print(kyoku.schema)   # 実物が最も確実
 | `dora_markers` | List[String] | ドラ表示牌（カンドラ含む） |
 | `ura_dora_markers` | List[String] | 裏ドラ表示牌 |
 | `junme_final` | Int64 | 終局時の巡目 |
-| `num_reach_players` | Int64 | 局内リーチ人数（0〜3） |
-| `reach_player_ids` | List[Int64] | リーチした座席（宣言順） |
+| `num_riichi_players` | Int64 | 局内リーチ人数（0〜3） |
+| `riichi_player_ids` | List[Int64] | リーチした座席（宣言順） |
 | `num_kans` | Int64 | 局内のカン数 |
 | `total_discards` | Int64 | 局内の総打牌数 |
 | `deltas` | List[Int64] | 点数変動（4人分） |
@@ -118,7 +118,7 @@ print(kyoku.schema)   # 実物が最も確実
 | 和了者 | `hora_winners`（List なので `explode` が必要） |
 | 放銃者 | `deltas` の最小要素の位置（`list.arg_min()`）。ロン時のみ意味を持つ |
 | 和了打点 | `deltas` から和了者の増分を取る |
-| リーチ人数 | `num_reach_players` |
+| リーチ人数 | `num_riichi_players` |
 
 **翻数・符・役名は Silver に存在しない。** これはパイプラインの実装漏れではなく、**Bronze の MJSON 自体に含まれていない**。天鳳の `hora` イベントは以下の5キーのみで、`fan` / `fu` / `yakus` を持たない（2026年1月分の hora イベント7,213件すべてで確認）。
 
@@ -378,9 +378,9 @@ h.with_columns((pl.col("win_delta") // 2000 * 2000).alias("bin")).group_by("bin"
 ```python
 (
     kyoku
-    .group_by("num_reach_players")
+    .group_by("num_riichi_players")
     .agg(pl.col("is_hora").mean().round(3).alias("hora_rate"), pl.len().alias("n"))
-    .sort("num_reach_players")
+    .sort("num_riichi_players")
 )
 # 0人: 86.3% (54,556局) / 1人: 81.7% (59,497) / 2人: 86.6% (14,304) / 3人: 93.6% (822)
 ```

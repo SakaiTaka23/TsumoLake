@@ -280,7 +280,7 @@ kyoku.filter("is_hora").explode("hora_winners").group_by("hora_winners").agg(
 ).sort("hora_winners")
 
 # 局内リーチ人数の分布
-kyoku.group_by("num_reach_players").agg(pl.len().alias("n")).sort("num_reach_players")
+kyoku.group_by("num_riichi_players").agg(pl.len().alias("n")).sort("num_riichi_players")
 
 # 順位別の平均最終点数（games の List カラムを展開）
 games.explode(["final_scores", "final_ranks"]).group_by("final_ranks").agg(

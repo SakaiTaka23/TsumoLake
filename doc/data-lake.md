@@ -243,8 +243,8 @@ def normalize_tile(pai: str | None) -> str | None:
 | `dora_markers` | List[String] | ドラ表示牌（カンドラ含む） |
 | `ura_dora_markers` | List[String] | 裏ドラ表示牌 |
 | `junme_final` | Int64 | 終局時の巡目 |
-| `num_reach_players` | Int64 | 局内リーチ人数（0〜3） |
-| `reach_player_ids` | List[Int64] | リーチした座席（宣言順） |
+| `num_riichi_players` | Int64 | 局内リーチ人数（0〜3） |
+| `riichi_player_ids` | List[Int64] | リーチした座席（宣言順） |
 | `num_kans` | Int64 | 局内のカン数 |
 | `total_discards` | Int64 | 局内の総打牌数 |
 | `deltas` | List[Int64] | 点数変動（4人分） |
@@ -266,7 +266,7 @@ def normalize_tile(pai: str | None) -> str | None:
 | `result_type` | `is_hora` / `is_ryukyoku`（排他。合計が総局数に一致） |
 | `winner` | `hora_winners`（List。ダブロンで2要素） |
 | `loser` | `deltas` の最小要素の位置（`list.arg_min()`）。`hora_is_ron == True` のときのみ有効 |
-| `riichi_count` | `num_reach_players` |
+| `riichi_count` | `num_riichi_players` |
 | `kyoku_idx` | `(bakaze, kyoku, honba)` でソートすれば順序が決まる |
 
 具体的なクエリ例は [`analysis-guide.md`](./analysis-guide.md) の「典型的な分析パターン」を参照（全て実データで動作確認済み）。
@@ -308,10 +308,10 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `actor_fuuro_count` | Int64 | |
 | `actor_fuuro_types` | List[String] | |
 | `all_kawa_lengths` | List[Int8] | 各プレイヤーの捨て牌枚数 |
-| `actor_reach_index` | Int64 (nullable) | リーチ宣言時の捨て牌インデックス |
-| `reach_bitmask` | Int64 | リーチ中プレイヤーのビットマスク |
+| `actor_riichi_index` | Int64 (nullable) | リーチ宣言時の捨て牌インデックス |
+| `riichi_bitmask` | Int64 | リーチ中プレイヤーのビットマスク |
 | `ipatsu_bitmask` | Int64 | 一発有効プレイヤーのビットマスク |
-| `actor_in_reach` | Boolean | |
+| `actor_in_riichi` | Boolean | |
 | `actor_wind` | String (nullable) | 行動者の自風 |
 | `is_chankan_rinshan` | Boolean | |
 | `is_tenchiho_actor` | Boolean (nullable) | |
@@ -344,7 +344,7 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `tile` | String | 正規化済みタイル |
 | `event_seq` | Int64 | 局内イベント通し番号 |
 | `tsumogiri` | Boolean | |
-| `is_reach_discard` | Boolean | リーチ宣言打牌か |
+| `is_riichi_discard` | Boolean | リーチ宣言打牌か |
 | `was_called` | Boolean | 後続で鳴かれたか |
 | `called_by` | Int64 (nullable) | 鳴いたプレイヤー（ロンは別途 `hora` テーブルで参照） |
 | `call_type` | String (nullable) | `chi`/`pon`/`daiminkan` |

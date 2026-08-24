@@ -75,8 +75,8 @@ class KyokuSchema(pa.DataFrameModel):
     is_ryukyoku: bool = pa.Field(nullable=False)
     dora_markers: pl.List(pl.String) = pa.Field(nullable=False)
     junme_final: int = pa.Field(ge=0, nullable=False)
-    num_reach_players: int = pa.Field(ge=0, le=4, nullable=False)
-    reach_player_ids: pl.List(pl.Int64) = pa.Field(nullable=False)
+    num_riichi_players: int = pa.Field(ge=0, le=4, nullable=False)
+    riichi_player_ids: pl.List(pl.Int64) = pa.Field(nullable=False)
     num_kans: int = pa.Field(ge=0, nullable=False)
     total_discards: int = pa.Field(ge=0, nullable=False)
     deltas: pl.List(pl.Int64) = pa.Field(nullable=False)
@@ -116,16 +116,16 @@ hora_winners: pl.List(pl.Int64) = pa.Field(nullable=False)
 
 `BRIEFING.md:19-23` で「順目×待ち分析」に Silver が使えないと明記されている主因。
 
-現状: `num_reach_players`, `reach_player_ids` のみ。**誰が何順目でリーチしたか**が取れない。
+現状: `num_riichi_players`, `riichi_player_ids` のみ。**誰が何順目でリーチしたか**が取れない。
 
-**提案**: `reach_junme: list[int]`（player_id 順、リーチ無しは -1 または null を list 内に混在）を追加。
+**提案**: `riichi_junme: list[int]`（player_id 順、リーチ無しは -1 または null を list 内に混在）を追加。
 
 ```python
-reach_junme: pl.List(pl.Int64) = pa.Field(nullable=False)
+riichi_junme: pl.List(pl.Int64) = pa.Field(nullable=False)
 # 例: [3, -1, 7, -1] → 0番が3順目、2番が7順目でリーチ、1番/3番は無し
 ```
 
-`to_records.py` 側は **要実装**（`KyokuResult` に `reach_junme` があれば良いが、無ければ `game_to_kyoku_records` 内で events を走査して算出）。
+`to_records.py` 側は **要実装**（`KyokuResult` に `riichi_junme` があれば良いが、無ければ `game_to_kyoku_records` 内で events を走査して算出）。
 
 #### ③ 放銃者が kyoku に無い
 
@@ -146,7 +146,7 @@ HoraSchema は `outcome_hora_han` 等の `outcome_` prefix があるが、KyokuS
 
 | フィールド | 用途 | 実装状況 |
 |---|---|---|
-| `reach_declared: list[bool]` | per-player リーチ有無（reach_player_ids から導出可能だが bool list の方がクエリしやすい） | 要実装 |
+| `riichi_declared: list[bool]` | per-player リーチ有無（riichi_player_ids から導出可能だが bool list の方がクエリしやすい） | 要実装 |
 | `num_kan: list[int]` | per-player 暗槓/加槓数（num_kans は局合計） | 要実装 |
 | `first_hora_junme: int \| None` | 最初の和了があった順目 | 要実装 |
 
@@ -221,11 +221,11 @@ hora_junme: int = pa.Field(ge=0, nullable=False)  # 要実装
 
 #### ④ リーチ和了（ツモアガリ/ロン）フラグがない
 
-`actor` がリーチ者だったかどうかを hora 単体では判定できない（kyoku の `reach_player_ids` と join 必要）。
+`actor` がリーチ者だったかどうかを hora 単体では判定できない（kyoku の `riichi_player_ids` と join 必要）。
 
 **提案**:
 ```python
-is_reach_hora: bool = pa.Field(nullable=False)  # actor がリーチ中だったか。要実装
+is_riichi_hora: bool = pa.Field(nullable=False)  # actor がリーチ中だったか。要実装
 is_ipatsu: bool = pa.Field(nullable=False)      # 一発フラグ。要実装
 ```
 
@@ -258,7 +258,7 @@ aka_count: int = pa.Field(ge=0, nullable=False)         # 赤五の枚数。要�
 
 **ユースケース**:
 - リーチ宣言打牌の `tehai_after`（13枚）から待ち形を算出
-- `is_reach_discard` でリーチ宣言を特定
+- `is_riichi_discard` でリーチ宣言を特定
 - `outcome_tile_was_called` / `outcome_tile_called_by` で放銃/鳴かれを判定
 - `score_actor` / `score_max_opponent` で点差を考慮した打牌選択分析
 
@@ -298,8 +298,8 @@ class DahaiSchema(pa.DataFrameModel):
     score_max_opponent: int = pa.Field(nullable=False)
     kawa_lengths: pl.List(pl.Int64) = pa.Field(nullable=False)   # 4人各の捨て牌長
     # リーチ
-    is_reach_discard: bool = pa.Field(nullable=False)      # リーチ宣言打牌か
-    actor_in_reach: bool = pa.Field(nullable=False)        # actor が既にリーチ中か。要実装
+    is_riichi_discard: bool = pa.Field(nullable=False)      # リーチ宣言打牌か
+    actor_in_riichi: bool = pa.Field(nullable=False)        # actor が既にリーチ中か。要実装
     # アウトカム（end_kyoku でパッチ）
     outcome_tile_was_called: bool = pa.Field(nullable=False)   # この打牌が鳴かれたか
     outcome_tile_called_by: int = pa.Field(ge=0, le=3, nullable=True)  # 鳴いた player_id
@@ -362,10 +362,10 @@ class ActionSchema(pa.DataFrameModel):
     actor_fuuro_count: int = pa.Field(ge=0, nullable=False)
     actor_fuuro_types: pl.List(pl.String) = pa.Field(nullable=False)
     all_kawa_lengths: pl.List(pl.Int64) = pa.Field(nullable=False)
-    actor_reach_index: int = pa.Field(ge=0, nullable=True)  # actor のリーチ宣言 discard_seq
-    reach_bitmask: int = pa.Field(ge=0, le=15, nullable=False)  # 4ビットマスク
+    actor_riichi_index: int = pa.Field(ge=0, nullable=True)  # actor のリーチ宣言 discard_seq
+    riichi_bitmask: int = pa.Field(ge=0, le=15, nullable=False)  # 4ビットマスク
     ipatsu_bitmask: int = pa.Field(ge=0, le=15, nullable=False)
-    actor_in_reach: bool = pa.Field(nullable=False)
+    actor_in_riichi: bool = pa.Field(nullable=False)
     actor_wind: str = pa.Field(nullable=True)
     is_chankan_rinshan: bool = pa.Field(nullable=False)
     is_tenchiho_actor: bool = pa.Field(nullable=True)
@@ -395,7 +395,7 @@ class ActionSchema(pa.DataFrameModel):
 
 **Silver に追加しない理由**:
 - `DahaiSchema` と粒度が同一（1捨て牌1行）で情報が部分集合
-- `kawa` の `tile` / `tsumogiri` / `is_reach_discard` / `was_called` / `called_by` / `call_type` は全て `dahai` に含まれる（`call_type` は dahai で **要実装** だが追加コスト小）
+- `kawa` の `tile` / `tsumogiri` / `is_riichi_discard` / `was_called` / `called_by` / `call_type` は全て `dahai` に含まれる（`call_type` は dahai で **要実装** だが追加コスト小）
 - 同じデータを2テーブルで持つとストレージ・更新コストが倍増
 - 捨て牌河だけを取りたいユースケースは `dahai` を `actor, kyoku_seq, discard_seq` でソートすれば再現可能
 
@@ -404,7 +404,7 @@ class ActionSchema(pa.DataFrameModel):
 ```python
 # Silver には定義しない。必要なら dahai から派生:
 # df_dahai.select(["game_id", "kyoku_seq", "actor", "discard_seq",
-#                   "pai", "tsumogiri", "is_reach_discard",
+#                   "pai", "tsumogiri", "is_riichi_discard",
 #                   "outcome_tile_was_called", "outcome_tile_called_by", "outcome_call_type"])
 ```
 
@@ -424,7 +424,7 @@ class ActionSchema(pa.DataFrameModel):
 ### KyokuSchema
 | フィールド | 型 | nullable | 実装状況 |
 |---|---|---|---|
-| `reach_junme` | `list[int]` | False | **要実装**（BRIEFING 要件） |
+| `riichi_junme` | `list[int]` | False | **要実装**（BRIEFING 要件） |
 | `hora_tiles` | `list[str]` | False | 要実装（ダブロン対応。既存 `hora_tile` は削除） |
 | `hora_is_ron_list` | `list[bool]` | False | 要実装（同上） |
 | `hora_deal_in_player` | `int \| None` | True | 要実装 |
@@ -439,7 +439,7 @@ class ActionSchema(pa.DataFrameModel):
 | `wait_tiles` | `list[str]` | False | 要実装（`/tmp/wait_core.py` 活用） |
 | `wait_type` | `str` | True | 要実装（同上） |
 | `hora_junme` | `int` | False | 要実装 |
-| `is_reach_hora` | `bool` | False | 要実装 |
+| `is_riichi_hora` | `bool` | False | 要実装 |
 | `is_ipatsu` | `bool` | False | 要実装 |
 | `dora_count` | `int` | False | 要実装 |
 | `ura_dora_count` | `int` | False | 要実装 |
@@ -561,9 +561,9 @@ class KyokuSchema(pa.DataFrameModel):
     is_ryukyoku: bool = pa.Field(nullable=False)
     dora_markers: pl.List(pl.String) = pa.Field(nullable=False)
     junme_final: int = pa.Field(ge=0, nullable=False)
-    num_reach_players: int = pa.Field(ge=0, le=4, nullable=False)
-    reach_player_ids: pl.List(pl.Int64) = pa.Field(nullable=False)
-    reach_junme: pl.List(pl.Int64) = pa.Field(nullable=False)        # 要実装
+    num_riichi_players: int = pa.Field(ge=0, le=4, nullable=False)
+    riichi_player_ids: pl.List(pl.Int64) = pa.Field(nullable=False)
+    riichi_junme: pl.List(pl.Int64) = pa.Field(nullable=False)        # 要実装
     num_kans: int = pa.Field(ge=0, nullable=False)
     total_discards: int = pa.Field(ge=0, nullable=False)
     deltas: pl.List(pl.Int64) = pa.Field(nullable=False)
@@ -591,7 +591,7 @@ class HoraSchema(pa.DataFrameModel):
     actor: int = pa.Field(ge=0, le=3, nullable=False)
     target: int = pa.Field(ge=0, le=3, nullable=True)
     is_ron: bool = pa.Field(nullable=False)
-    is_reach_hora: bool = pa.Field(nullable=False)           # 要実装
+    is_riichi_hora: bool = pa.Field(nullable=False)           # 要実装
     is_ipatsu: bool = pa.Field(nullable=False)               # 要実装
     hora_tile: str = pa.Field(nullable=True)
     hora_hand: pl.List(pl.String) = pa.Field(nullable=False)         # 要実装
@@ -641,8 +641,8 @@ class DahaiSchema(pa.DataFrameModel):
     score_actor: int = pa.Field(nullable=False)
     score_max_opponent: int = pa.Field(nullable=False)
     kawa_lengths: pl.List(pl.Int64) = pa.Field(nullable=False)
-    is_reach_discard: bool = pa.Field(nullable=False)
-    actor_in_reach: bool = pa.Field(nullable=False)              # 要実装
+    is_riichi_discard: bool = pa.Field(nullable=False)
+    actor_in_riichi: bool = pa.Field(nullable=False)              # 要実装
     outcome_tile_was_called: bool = pa.Field(nullable=False)
     outcome_tile_called_by: int = pa.Field(ge=0, le=3, nullable=True)
     outcome_call_type: str = pa.Field(nullable=True)             # 要実装
@@ -683,10 +683,10 @@ class ActionSchema(pa.DataFrameModel):
     actor_fuuro_count: int = pa.Field(ge=0, nullable=False)
     actor_fuuro_types: pl.List(pl.String) = pa.Field(nullable=False)
     all_kawa_lengths: pl.List(pl.Int64) = pa.Field(nullable=False)
-    actor_reach_index: int = pa.Field(ge=0, nullable=True)
-    reach_bitmask: int = pa.Field(ge=0, le=15, nullable=False)
+    actor_riichi_index: int = pa.Field(ge=0, nullable=True)
+    riichi_bitmask: int = pa.Field(ge=0, le=15, nullable=False)
     ipatsu_bitmask: int = pa.Field(ge=0, le=15, nullable=False)
-    actor_in_reach: bool = pa.Field(nullable=False)
+    actor_in_riichi: bool = pa.Field(nullable=False)
     actor_wind: str = pa.Field(nullable=True)
     is_chankan_rinshan: bool = pa.Field(nullable=False)
     is_tenchiho_actor: bool = pa.Field(nullable=True)
@@ -712,14 +712,14 @@ class ActionSchema(pa.DataFrameModel):
 ## 6. 実装優先度
 
 ### Phase 1（BRIEFING のリーチ分析を Silver で完結させるために必要）
-1. **DahaiSchema 追加** — `game_to_dahai_records` に `bakaze/kyoku/honba/oya/junme/dora_markers/scores/fuuro_*/actor_in_reach/outcome_*` を **要実装** して Silver 書き出し
+1. **DahaiSchema 追加** — `game_to_dahai_records` に `bakaze/kyoku/honba/oya/junme/dora_markers/scores/fuuro_*/actor_in_riichi/outcome_*` を **要実装** して Silver 書き出し
 2. **HoraSchema に `hora_hand`, `wait_tiles`, `wait_type` 追加** — `/tmp/wait_core.py` を pipeline に組み込み
-3. **KyokuSchema に `reach_junme` 追加** — `game_to_kyoku_records` 拡張
+3. **KyokuSchema に `riichi_junme` 追加** — `game_to_kyoku_records` 拡張
 4. **`outcome_hora_yaku` の nullable 修正**
 
 ### Phase 2（分析基盤の拡充）
 5. ActionSchema 追加（`to_records.py` は実装済み、スキーマ定義と `bronze_to_silver.py` の書き出しのみ）
-6. HoraSchema に `dora_count/ura_dora_count/aka_count/hora_junme/is_reach_hora/is_ipatsu` 追加
+6. HoraSchema に `dora_count/ura_dora_count/aka_count/hora_junme/is_riichi_hora/is_ipatsu` 追加
 7. GamesSchema に `player_dans/player_ratings/lobby/game_type/uma` 追加
 
 ### Phase 3（スケール対応）

@@ -68,7 +68,7 @@ outcome_* フィールドを全バッファ行に書き込む
 
 `kawa_records` により以下の分析が可能になる：
 
-- **現物牌の判定**: `is_reach_discard=True` 以降の捨て牌が「通った牌」
+- **現物牌の判定**: `is_riichi_discard=True` 以降の捨て牌が「通った牌」
 - **スジ読み**: 全捨て牌から数牌のスジを計算
 - **フリテン判定**: プレイヤーの捨て牌とテンパイ形の照合
 - **放銃パターン**: `was_called=True` かつ `call_type="ron"` で放銃牌を特定
@@ -142,10 +142,10 @@ outcome_* フィールドを全バッファ行に書き込む
 | `actor_fuuro_count`  | `int`        | actor の副露数（0–4。副露なしは 0）                                                                  |
 | `actor_fuuro_types`  | `list[str]`  | actor の副露種別リスト（副露ブロックごと。例: chi が2面子なら `["chi", "chi"]`。副露なしは空リスト） |
 | `all_kawa_lengths`   | `list[int]`  | 4人の捨て牌枚数（例: `[3, 5, 4, 3]`。捨て牌の中身は `kawa_records` を参照）                          |
-| `actor_reach_index`  | `int\|null`  | actor のリーチ宣言打牌インデックス（`kawa_records.discard_seq` に対応）。未リーチは null             |
-| `reach_bitmask`      | `int`        | リーチ中プレイヤーのビットマスク（bit i が 1 = player i はリーチ中）                                 |
+| `actor_riichi_index`  | `int\|null`  | actor のリーチ宣言打牌インデックス（`kawa_records.discard_seq` に対応）。未リーチは null             |
+| `riichi_bitmask`      | `int`        | リーチ中プレイヤーのビットマスク（bit i が 1 = player i はリーチ中）                                 |
 | `ipatsu_bitmask`     | `int`        | 一発有効プレイヤーのビットマスク                                                                     |
-| `actor_in_reach`     | `bool`       | actor がリーチ中か（`reach_bitmask` から派生、分析利便性のため非正規化）                             |
+| `actor_in_riichi`     | `bool`       | actor がリーチ中か（`riichi_bitmask` から派生、分析利便性のため非正規化）                             |
 | `actor_wind`         | `str\|null`  | actor の座風: `"E"` / `"S"` / `"W"` / `"N"`                                                          |
 | `is_chankan_rinshan` | `bool`       | 直前に槓があったフラグ（加槓・暗槓後に True、次の打牌で False）                                      |
 | `is_tenchiho_actor`  | `bool\|null` | actor の天和/地和可能性フラグ（actor が null の場合は null）                                         |
@@ -177,12 +177,12 @@ outcome_* フィールドを全バッファ行に書き込む
 | `score_actor`             | `int`       | actor 自身のスコア（クエリ便宜のため非正規化）                |
 | `score_max_opponent`      | `int`       | 対戦相手3人の最大スコア（「自分が有利か」の指標）             |
 | `dora_count_in_discard`   | `int`       | 捨てた牌が実ドラか（0 or 1。赤五牌はドラ扱いで 1）            |
-| `is_reach_discard`        | `bool`      | このダハイがリーチ宣言打牌か（直前に `reach` イベントがある） |
+| `is_riichi_discard`        | `bool`      | このダハイがリーチ宣言打牌か（直前に `reach` イベントがある） |
 | `kawa_lengths`            | `list[int]` | 4人の捨て牌枚数（ゲーム進行度の指標）                         |
 | `outcome_tile_was_called` | `bool`      | この捨て牌が後で鳴かれたか（チー・ポン・カン・ロン）          |
 | `outcome_tile_called_by`  | `int\|null` | 誰が鳴いたか。鳴かれなかった場合は null                       |
 
-> **`tehai_before` とリーチ**: リーチ後の打牌は手牌固定（選択の余地がない）。`actor_in_reach == True` の行を解釈する際は注意。
+> **`tehai_before` とリーチ**: リーチ後の打牌は手牌固定（選択の余地がない）。`actor_in_riichi == True` の行を解釈する際は注意。
 
 ---
 
@@ -209,14 +209,14 @@ outcome_* フィールドを全バッファ行に書き込む
 | `tile`             | `str`       |     | 捨てた牌（例: `"3m"`, `"5sr"`）                                |
 | `event_seq`        | `int`       |     | 局内イベント連番。`action_records.event_seq` と JOIN できる    |
 | `tsumogiri`        | `bool`      |     | ツモ切りか                                                     |
-| `is_reach_discard` | `bool`      |     | リーチ宣言打牌か。これ以降の捨て牌が「通った牌（現物）」になる |
+| `is_riichi_discard` | `bool`      |     | リーチ宣言打牌か。これ以降の捨て牌が「通った牌（現物）」になる |
 | `was_called`       | `bool`      |     | この捨て牌が後で鳴かれたか（チー・ポン・カン・ロン）           |
 | `called_by`        | `int\|null` |     | 誰に鳴かれたか。鳴かれなかった場合は null                      |
 | `call_type`        | `str\|null` |     | `"chi"` / `"pon"` / `"daiminkan"` / `"ron"` / null             |
 
 #### レコード例（東1局序盤〜中盤）
 
-| game_id    | kyoku_seq | player_id | discard_seq | tile | event_seq | tsumogiri | is_reach_discard | was_called | called_by | call_type |
+| game_id    | kyoku_seq | player_id | discard_seq | tile | event_seq | tsumogiri | is_riichi_discard | was_called | called_by | call_type |
 | ---------- | --------- | --------- | ----------- | ---- | --------- | --------- | ---------------- | ---------- | --------- | --------- |
 | tenhou_abc | 0         | 0         | 0           | `9m` | 1         | true      | false            | false      | null      | null      |
 | tenhou_abc | 0         | 1         | 0           | `E`  | 3         | false     | false            | false      | null      | null      |
@@ -241,14 +241,14 @@ action = pl.read_parquet("action_records.parquet")
 kawa   = pl.read_parquet("kawa_records.parquet")
 
 # 1. ある行の時点での「リーチ者が通した牌」を取得
-#    is_reach_discard=True の discard_seq 以降がリーチ後の捨て牌（現物）
-reach_genbutsu = (
+#    is_riichi_discard=True の discard_seq 以降がリーチ後の捨て牌（現物）
+riichi_genbutsu = (
     kawa
-    .filter(pl.col("is_reach_discard"))
+    .filter(pl.col("is_riichi_discard"))
     .select(["game_id", "kyoku_seq", "player_id",
-             pl.col("discard_seq").alias("reach_discard_seq")])
+             pl.col("discard_seq").alias("riichi_discard_seq")])
     .join(kawa, on=["game_id", "kyoku_seq", "player_id"])
-    .filter(pl.col("discard_seq") >= pl.col("reach_discard_seq"))
+    .filter(pl.col("discard_seq") >= pl.col("riichi_discard_seq"))
     .select(["game_id", "kyoku_seq", "player_id", "tile"])
 )
 
@@ -276,8 +276,8 @@ kawa.filter(
 | 追加フィールド      | 型           | 説明                                                        |
 | ------------------- | ------------ | ----------------------------------------------------------- |
 | `junme_final`       | `int`        | 最終の親打牌回数（`junme` の定義に準拠）                    |
-| `num_reach_players` | `int`        | リーチ宣言数                                                |
-| `reach_player_ids`  | `list[int]`  | リーチしたプレイヤーIDリスト                                |
+| `num_riichi_players` | `int`        | リーチ宣言数                                                |
+| `riichi_player_ids`  | `list[int]`  | リーチしたプレイヤーIDリスト                                |
 | `num_kans`          | `int`        | 槓の回数（暗槓・大明槓・加槓の合計）                        |
 | `total_discards`    | `int`        | 総打牌数                                                    |
 | `deltas`            | `list[int]`  | 4人全員の局収支（`scores_after - scores_before`）           |
@@ -316,11 +316,11 @@ df.filter(pl.col("action_type").is_in(["chi", "pon", "daiminkan"])) \
 kawa = pl.read_parquet("kawa_records.parquet")
 genbutsu = (
     kawa
-    .filter(pl.col("is_reach_discard"))
+    .filter(pl.col("is_riichi_discard"))
     .select(["game_id", "kyoku_seq", "player_id",
-             pl.col("discard_seq").alias("reach_start")])
+             pl.col("discard_seq").alias("riichi_start")])
     .join(kawa, on=["game_id", "kyoku_seq", "player_id"])
-    .filter(pl.col("discard_seq") >= pl.col("reach_start"))
+    .filter(pl.col("discard_seq") >= pl.col("riichi_start"))
     .group_by(["game_id", "kyoku_seq", "player_id"])
     .agg(pl.col("tile").alias("genbutsu_tiles"))
 )
@@ -336,7 +336,7 @@ df_dahai.group_by("pai") \
   .sort("call_rate", descending=True)
 
 # 6. リーチ宣言打牌の手牌構成（テンパイ形の分析）
-df_dahai.filter(pl.col("is_reach_discard")) \
+df_dahai.filter(pl.col("is_riichi_discard")) \
   .select(["actor", "tehai_before", "pai", "remaining"])
 
 # 7. ダブルロン局の抽出
@@ -353,7 +353,7 @@ df.filter(pl.col("is_double_ron")) \
 | 変更先       | 内容                                                   | 理由                                                                      |
 | ------------ | ------------------------------------------------------ | ------------------------------------------------------------------------- |
 | `KawaState`  | `_naki_calls: list[list[tuple[int, int, str]]]` を追加 | `kawa_records.was_called` / `called_by` / `call_type` の追跡              |
-| `KawaState`  | `_reach_called` を `reach_called` プロパティとして公開 | `kawa_records.is_reach_discard` / `dahai_records.is_reach_discard` の判定 |
+| `KawaState`  | `_riichi_called` を `riichi_called` プロパティとして公開 | `kawa_records.is_riichi_discard` / `dahai_records.is_riichi_discard` の判定 |
 | `KyokuState` | `kan_count: int` を追加                                | `kyoku_summary_records.num_kans` の集計                                   |
 
 既存の `GameState`・`process_game()` の設計変更は不要。

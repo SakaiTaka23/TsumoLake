@@ -23,7 +23,7 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 ```
 ⓪-A actions テーブル追加（mjai-py 変更なし・最速）
         ↓  並行可
-⓪-B reach_junme 追加（mjai-py 3ファイル変更が必要）
+⓪-B riichi_junme 追加（mjai-py 3ファイル変更が必要）
         ↓  並行可
 ⓪-C hora_hand / wait_* 追加（pipeline のみ・wait_core.py 正式化）
         ↓  P0 完了後
@@ -39,7 +39,7 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 | 優先 | タスク | 対象 | mjai-py 変更 | 工数目安 |
 |---|---|---|---|---|
 | P0 | `actions` テーブル追加 | `pipeline/` のみ | **不要** | 半日以内 |
-| P0 | `reach_junme` 追加 | `mjai-py` 3ファイル + `pipeline/` 2ファイル | **必要** | 2〜3時間 |
+| P0 | `riichi_junme` 追加 | `mjai-py` 3ファイル + `pipeline/` 2ファイル | **必要** | 2〜3時間 |
 | P0 | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/` のみ | **不要** | 半日 |
 | 🟡 | `to_records.py` 残存コード削除 | `pipeline/to_records.py` | 不要 | 数分 |
 | 🟡 | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 不要 | 1時間 |
@@ -92,22 +92,22 @@ uv run python ../pipeline/bronze_to_silver.py \
 
 ---
 
-## 🔴 P0-B: `KyokuSchema` に `reach_junme` 追加
+## 🔴 P0-B: `KyokuSchema` に `riichi_junme` 追加
 
 **mjai-py 変更: 必要（3ファイル）。工数: 2〜3時間。**
 
-`KyokuState.reach_players`（`ReachPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
+`KyokuState.riichi_players`（`RiichiPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
 
 **変更ファイル:**
 
 | ファイル | 変更内容 |
 |---|---|
-| `mjai-py/src/mjai/state/kyoku_state.py` | `ReachPlayerInfo` データクラスに `junme: int` フィールド追加。`handle()` の `ReachAccepted` 処理（現 :56-63 行）で `junme=self.junme` を渡す |
-| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `reach_junme: list[int] = field(default_factory=list)` 追加 |
-| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時（現 :75-94 行）に `reach_junme=[rp.junme for rp in ks.reach_players]` を追加 |
-| `pipeline/to_records.py` | `game_to_kyoku_records()` の `records.append()` に `"reach_junme": list(kyoku.reach_junme)` を追加 |
-| `pipeline/silver_schema.py` | `KyokuSchema` に `reach_junme: pl.List(pl.Int64) = pa.Field(nullable=False)` 追加 |
-| `mjai-py/tests/` | `KyokuResult.reach_junme` の値が正しいことを確認するテストを追加（リーチあり局で順目が正しく記録されることを検証） |
+| `mjai-py/src/mjai/state/kyoku_state.py` | `RiichiPlayerInfo` データクラスに `junme: int` フィールド追加。`handle()` の `ReachAccepted` 処理（現 :56-63 行）で `junme=self.junme` を渡す |
+| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `riichi_junme: list[int] = field(default_factory=list)` 追加 |
+| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時（現 :75-94 行）に `riichi_junme=[rp.junme for rp in ks.riichi_players]` を追加 |
+| `pipeline/to_records.py` | `game_to_kyoku_records()` の `records.append()` に `"riichi_junme": list(kyoku.riichi_junme)` を追加 |
+| `pipeline/silver_schema.py` | `KyokuSchema` に `riichi_junme: pl.List(pl.Int64) = pa.Field(nullable=False)` 追加 |
+| `mjai-py/tests/` | `KyokuResult.riichi_junme` の値が正しいことを確認するテストを追加（リーチあり局で順目が正しく記録されることを検証） |
 
 ---
 
@@ -250,20 +250,20 @@ quarantine/
 
 ---
 
-## 🟡 ⑦ `reach_player_ids` / `reach_junme` を Struct 型に統合
+## 🟡 ⑦ `riichi_player_ids` / `riichi_junme` を Struct 型に統合
 
 **背景**: コードレビュー（2026-08-21）で指摘。
 
-**現状**: `KyokuSchema` の `reach_player_ids: List[Int64]` と `reach_junme: List[Int64]` が parallel arrays になっており、Polars で `zip` 相当の操作が書きにくい。`explode` を片方だけかけると対応関係が崩れる。
+**現状**: `KyokuSchema` の `riichi_player_ids: List[Int64]` と `riichi_junme: List[Int64]` が parallel arrays になっており、Polars で `zip` 相当の操作が書きにくい。`explode` を片方だけかけると対応関係が崩れる。
 
 **やること**:
 
 ```python
 # 理想形（pandera-polars の Struct サポートが安定したら移行）
-reach_info: pl.List(pl.Struct({"player_id": pl.Int64, "junme": pl.Int64}))
+riichi_info: pl.List(pl.Struct({"player_id": pl.Int64, "junme": pl.Int64}))
 ```
 
-分析時は `explode("reach_info").unnest("reach_info")` で自然に展開できる。
+分析時は `explode("riichi_info").unnest("riichi_info")` で自然に展開できる。
 
 **タイミング**: pandera-polars の Struct 型スキーマ定義サポートが安定してから。現状は両列を同時に `explode` することをドキュメントで明記して運用する。
 

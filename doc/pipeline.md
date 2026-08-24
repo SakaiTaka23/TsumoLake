@@ -121,10 +121,10 @@ ALTER TABLE logs ADD COLUMN parquet_path TEXT; -- Analytics層のパス
 |---|---|---|---|
 | — | Silver | `pipeline/bronze_to_silver.py` 実装（バリデーション + Parquet変換） | **完了**（2026-08-04） |
 | **P0** | Silver | `actions` テーブル追加（`silver_schema.py` にスキーマ定義 + `bronze_to_silver.py` から書き出し） | 1日 |
-| **P0** | Silver | `KyokuSchema` に `reach_junme` 追加（リーチ後放銃分析のブロッカー解消） | 0.5日 |
+| **P0** | Silver | `KyokuSchema` に `riichi_junme` 追加（リーチ後放銃分析のブロッカー解消） | 0.5日 |
 | **P0** | Silver | `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加（`/tmp/wait_core.py` をパイプライン組み込み） | 0.5日 |
 | P1 | Silver | `dahai` テーブル追加（`actions` より軽量・手牌付き打牌分析向け） | 1日 |
-| P1 | Silver | `HoraSchema` に `hora_junme`/`is_reach_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count` 追加 | 0.5日 |
+| P1 | Silver | `HoraSchema` に `hora_junme`/`is_riichi_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count` 追加 | 0.5日 |
 | P1 | Silver | `KyokuSchema` の `hora_tile`/`hora_is_ron` をダブロン対応の list 形式に変更（`outcome_` prefix への統一も） | 0.5日 |
 | P2 | Silver | `game_date: str` → `pl.Date` 型への移行（全テーブル） | 0.5日 |
 | P2 | Silver | `outcome_hora_yaku: nullable=True` → `nullable=False` 修正（空リスト統一） | 即時 |
@@ -139,7 +139,7 @@ ALTER TABLE logs ADD COLUMN parquet_path TEXT; -- Analytics層のパス
 2026-08-17 にアーキテクト・データエンジニア視点での3エージェントレビューを実施（Codex / Claude / OpenCode）。主要な指摘を以下に集約する。
 
 **既存3テーブルの課題（codex-rev + claude-reviewer 共通指摘）:**
-- `KyokuSchema` に `reach_junme`（リーチ宣言順目）がないため、`analysis/BRIEFING.md` が要求する「順目×待ち分析」が Silver だけでは完結しない。`actions` テーブル追加か `reach_junme` 追加で解消できる（P0）
+- `KyokuSchema` に `riichi_junme`（リーチ宣言順目）がないため、`analysis/BRIEFING.md` が要求する「順目×待ち分析」が Silver だけでは完結しない。`actions` テーブル追加か `riichi_junme` 追加で解消できる（P0）
 - `HoraSchema.target` が `nullable=True` だが、ツモ和了の定義（`actor==target` か `null` か）が不明確
 - `HoraSchema.outcome_hora_yaku` は変換ロジックが常に `[]`（空リスト）を出力するのに `nullable=True` で定義されており不整合。`nullable=False` に統一すべき
 - `KyokuSchema.hora_tile` / `hora_is_ron` はダブロン時に1件目しか記録されない。list 化か hora テーブル委譲が必要
@@ -151,7 +151,7 @@ ALTER TABLE logs ADD COLUMN parquet_path TEXT; -- Analytics層のパス
 
 **opencode 独自指摘（codex/claude にない観点）:**
 - `HoraSchema` に手牌（`hora_hand`）・待ち形（`wait_tiles`/`wait_type`）を直接持たせる案。`/tmp/wait_core.py` が実装済みのため実装コストが低い（P0相当）
-- `HoraSchema` に `is_reach_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count` を追加することで、hora 単体で和了の詳細分析ができる
+- `HoraSchema` に `is_riichi_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count` を追加することで、hora 単体で和了の詳細分析ができる
 - `GamesSchema` に段位・R・卓種別（`player_dans`/`player_ratings`/`lobby`）を追加（要 GameResult 拡張）
 
 詳細なスキーマ案（統合版）は `doc/silver_schema_review.md` を参照（2026-08-17 作成）。
@@ -178,20 +178,20 @@ Gold レイヤーは現時点では実装しない。理由は `data-lake.md` �
 | `pipeline/silver_schema.py` | `ActionSchema` クラスを追加 |
 | `pipeline/bronze_to_silver.py` | `_process_file()` 戻り値に `action_records` 追加。`run()` に `_write_parquet` 呼び出し追加。`game_to_action_records` に `source/game_date/year` 付与 |
 
-#### P0-B: `KyokuSchema` に `reach_junme` 追加
+#### P0-B: `KyokuSchema` に `riichi_junme` 追加
 
 **mjai-py 変更: 必要（3ファイル）。**
 
-`KyokuState.reach_players`（`ReachPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
+`KyokuState.riichi_players`（`RiichiPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
 
 | ファイル | 変更内容 |
 |---|---|
-| `mjai-py/src/mjai/state/kyoku_state.py` | `ReachPlayerInfo` に `junme: int` 追加。`handle()` の `ReachAccepted` 処理で `junme=self.junme` を渡す |
-| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `reach_junme: list[int]` フィールド追加 |
-| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時に `reach_junme=[rp.junme for rp in ks.reach_players]` を追加 |
-| `pipeline/to_records.py` | `game_to_kyoku_records()` で `reach_junme` を出力 |
-| `pipeline/silver_schema.py` | `KyokuSchema` に `reach_junme: pl.List(pl.Int64)` 追加 |
-| `mjai-py/tests/` | `KyokuResult.reach_junme` の値を確認するテストを追加 |
+| `mjai-py/src/mjai/state/kyoku_state.py` | `RiichiPlayerInfo` に `junme: int` 追加。`handle()` の `ReachAccepted` 処理で `junme=self.junme` を渡す |
+| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `riichi_junme: list[int]` フィールド追加 |
+| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時に `riichi_junme=[rp.junme for rp in ks.riichi_players]` を追加 |
+| `pipeline/to_records.py` | `game_to_kyoku_records()` で `riichi_junme` を出力 |
+| `pipeline/silver_schema.py` | `KyokuSchema` に `riichi_junme: pl.List(pl.Int64)` 追加 |
+| `mjai-py/tests/` | `KyokuResult.riichi_junme` の値を確認するテストを追加 |
 
 #### P0-C: `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加
 

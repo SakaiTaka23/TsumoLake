@@ -86,7 +86,7 @@ def build_hora_contexts(events: Sequence[Any]) -> list[list[HoraContext]]:
 
 | フラグ | 導出 |
 |---|---|
-| `is_riichi` / `is_ippatsu` / `is_double_riichi` | **既存の `KyokuState.reach_players[]` を使う**（`is_ipatsu` / `is_double_reach` は既に正しく実装済み。作り直さない） |
+| `is_riichi` / `is_ippatsu` / `is_double_riichi` | **既存の `KyokuState.riichi_players[]` を使う**（`is_ipatsu` / `is_double_riichi` は既に正しく実装済み。作り直さない） |
 | `is_haitei` | ツモ和了 かつ 生牌山が尽きている。**嶺上牌のツモは生牌山を消費しない**ので、カン直後のツモを除外して数える |
 | `is_houtei` | ロン和了 かつ 生牌山が尽きている |
 | `is_rinshan` | ツモ和了 かつ 直前が `ankan`/`kakan`/`daiminkan`（`KyokuState.is_chankan_rinshan`） |

@@ -92,7 +92,7 @@ def _dahai(actor: int, pai: Tile) -> Dahai:
     return Dahai(type="dahai", actor=actor, pai=pai, tsumogiri=False)
 
 
-def _reach(actor: int) -> Reach:
+def _riichi(actor: int) -> Reach:
     return Reach(type="reach", actor=actor)
 
 
@@ -107,7 +107,7 @@ class TestScoreState:
         ss = ScoreState(start)
         assert ss.get() == (30000, 20000, 25000, 25000)
 
-    def test_reach_accepted_deducts_1000(self):
+    def test_riichi_accepted_deducts_1000(self):
         start = _make_start_kyoku(scores=(25000, 25000, 25000, 25000))
         ss = ScoreState(start)
         ss.handle(_reach_accepted(actor=0))
@@ -118,7 +118,7 @@ class TestScoreState:
         assert scores[2] == 25000
         assert scores[3] == 25000
 
-    def test_multiple_reach_accepted(self):
+    def test_multiple_riichi_accepted(self):
         start = _make_start_kyoku(scores=(25000, 25000, 25000, 25000))
         ss = ScoreState(start)
         ss.handle(_reach_accepted(actor=0))
@@ -151,20 +151,20 @@ class TestScoreState:
 
 
 class TestKyokuState:
-    def test_reach_accepted_registers_reach_player(self):
+    def test_riichi_accepted_registers_reach_player(self):
         start = _make_start_kyoku(kyotaku=0)
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=1))
-        assert len(ks.reach_players) == 1
-        assert ks.reach_players[0].player_id == 1
+        assert len(ks.riichi_players) == 1
+        assert ks.riichi_players[0].player_id == 1
 
-    def test_reach_accepted_sets_ipatsu(self):
+    def test_riichi_accepted_sets_ipatsu(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
-        assert ks.reach_players[0].is_ipatsu is True
+        assert ks.riichi_players[0].is_ipatsu is True
 
-    def test_reach_accepted_increments_kyotaku(self):
+    def test_riichi_accepted_increments_kyotaku(self):
         start = _make_start_kyoku(kyotaku=0)
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
@@ -175,21 +175,21 @@ class TestKyokuState:
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         ks.handle(_pon(actor=1, target=2))
-        assert ks.reach_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ipatsu is False
 
     def test_chi_clears_ipatsu(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         ks.handle(_chi(actor=1, target=0))
-        assert ks.reach_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ipatsu is False
 
     def test_daiminkan_clears_ipatsu(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=2))
         ks.handle(_daiminkan(actor=1, target=0))
-        assert ks.reach_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ipatsu is False
 
     def test_hora_appended_to_hora_players(self):
         start = _make_start_kyoku()
@@ -217,23 +217,23 @@ class TestKyokuState:
         ks = KyokuState(start)
         assert ks.hora_players == []
 
-    def test_multiple_reach_players(self):
+    def test_multiple_riichi_players(self):
         start = _make_start_kyoku(kyotaku=0)
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         ks.handle(_reach_accepted(actor=2))
-        assert len(ks.reach_players) == 2
+        assert len(ks.riichi_players) == 2
         assert ks.kyotaku == 2
 
-    def test_dahai_by_reach_player_clears_own_ipatsu(self):
+    def test_dahai_by_riichi_player_clears_own_ipatsu(self):
         start = _make_start_kyoku(oya=0)
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         # reach player discards after reach_accepted -> ipatsu should clear
         ks.handle(_dahai(actor=0, pai="4p"))
-        assert ks.reach_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ipatsu is False
 
-    def test_reach_accepted_records_junme(self):
+    def test_riichi_accepted_records_junme(self):
         # oya=0: junme increments on each dahai by actor 0
         start = _make_start_kyoku(oya=0)
         ks = KyokuState(start)
@@ -256,13 +256,13 @@ class TestKyokuState:
         ks.handle(_tsumo(actor=0, pai="9m"))
         ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 3
         ks.handle(_tsumo(actor=1, pai="1m"))
-        ks.handle(_reach(actor=1))
+        ks.handle(_riichi(actor=1))
         ks.handle(_dahai(actor=1, pai="1m"))
         ks.handle(_reach_accepted(actor=1))
-        assert len(ks.reach_players) == 1
-        assert ks.reach_players[0].junme == 3
+        assert len(ks.riichi_players) == 1
+        assert ks.riichi_players[0].junme == 3
 
-    def test_multiple_reach_players_record_different_junme(self):
+    def test_multiple_riichi_players_record_different_junme(self):
         # oya=0: player 1 reaches at junme=2, player 2 reaches at junme=5
         start = _make_start_kyoku(oya=0)
         ks = KyokuState(start)
@@ -278,20 +278,20 @@ class TestKyokuState:
         _round(2)
         # player 1 reaches at junme=2
         ks.handle(_tsumo(actor=1, pai="1m"))
-        ks.handle(_reach(actor=1))
+        ks.handle(_riichi(actor=1))
         ks.handle(_dahai(actor=1, pai="1m"))
         ks.handle(_reach_accepted(actor=1))
-        assert ks.reach_players[0].junme == 2
+        assert ks.riichi_players[0].junme == 2
 
         _round(3)
         _round(4)
         _round(5)
         # player 2 reaches at junme=5
         ks.handle(_tsumo(actor=2, pai="1m"))
-        ks.handle(_reach(actor=2))
+        ks.handle(_riichi(actor=2))
         ks.handle(_dahai(actor=2, pai="1m"))
         ks.handle(_reach_accepted(actor=2))
-        assert ks.reach_players[1].junme == 5
+        assert ks.riichi_players[1].junme == 5
 
 
 # ---------------------------------------------------------------------------
@@ -393,9 +393,9 @@ class TestKawaState:
         ks.handle(_dahai(actor=0, pai="9m"))
         assert ks.remaining == 70
 
-    def test_reach_event_does_not_decrement_remaining(self):
+    def test_riichi_event_does_not_decrement_remaining(self):
         ks = KawaState()
-        ks.handle(_reach(actor=0))
+        ks.handle(_riichi(actor=0))
         assert ks.remaining == 70
 
     def test_sutehai_recorded_on_dahai(self):
@@ -405,10 +405,10 @@ class TestKawaState:
         kawas = ks.get_kawas()
         assert kawas[0].sutehai == ["9m", "8p"]
 
-    def test_reach_index_set_after_dahai_following_reach(self):
+    def test_riichi_index_set_after_dahai_following_riichi(self):
         ks = KawaState()
-        ks.handle(_reach(actor=0))
+        ks.handle(_riichi(actor=0))
         ks.handle(_dahai(actor=0, pai="4p"))
         kawas = ks.get_kawas()
         # first dahai after reach -> index 0
-        assert kawas[0].reach_index == 0
+        assert kawas[0].riichi_index == 0

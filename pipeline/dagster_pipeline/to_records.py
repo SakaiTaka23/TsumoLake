@@ -51,9 +51,9 @@ def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
                 "is_ryukyoku": kyoku.is_ryukyoku,
                 "dora_markers": list(kyoku.dora_markers),
                 "junme_final": kyoku.junme_final,
-                "num_reach_players": kyoku.num_reach_players,
-                "reach_player_ids": list(kyoku.reach_player_ids),
-                "reach_junme": list(kyoku.reach_junme),
+                "num_riichi_players": kyoku.num_riichi_players,
+                "riichi_player_ids": list(kyoku.riichi_player_ids),
+                "riichi_junme": list(kyoku.riichi_junme),
                 "num_kans": kyoku.num_kans,
                 "total_discards": kyoku.total_discards,
                 "deltas": deltas,
@@ -146,15 +146,15 @@ def game_to_dahai_records(
     # row buffer (rows appended during kyoku, outcome patched at end_kyoku)
     row_buf: list[dict[str, Any]] = []
 
-    # reach_pending: リーチ宣言後の次の dahai を is_reach_discard=True にするフラグ
-    reach_pending: bool = False
+    # riichi_pending: リーチ宣言後の次の dahai を is_riichi_discard=True にするフラグ
+    riichi_pending: bool = False
 
     for event in events:
         if event.type == "start_kyoku":
             kyoku_seq += 1
             state = GameState(event)
             row_buf = []
-            reach_pending = False
+            riichi_pending = False
 
         elif event.type in ("start_game", "end_game"):
             continue
@@ -191,20 +191,20 @@ def game_to_dahai_records(
             records.extend(row_buf)
             row_buf = []
             state = None
-            reach_pending = False
+            riichi_pending = False
 
         else:
             if state is None:
                 continue
 
             # reach フラグ管理（state.handle の前に確認）
-            is_reach_discard = False
+            is_riichi_discard = False
             if event.type == "reach":
-                reach_pending = True
+                riichi_pending = True
             elif event.type == "dahai":
-                if reach_pending:
-                    is_reach_discard = True
-                    reach_pending = False
+                if riichi_pending:
+                    is_riichi_discard = True
+                    riichi_pending = False
 
             if event.type == "dahai":
                 actor = event.actor
@@ -252,7 +252,7 @@ def game_to_dahai_records(
                     "score_actor": score_actor,
                     "score_max_opponent": score_max_opponent,
                     "dora_count_in_discard": dora_count_in_discard,
-                    "is_reach_discard": is_reach_discard,
+                    "is_riichi_discard": is_riichi_discard,
                     "kawa_lengths": kawa_lengths,
                     # アウトカム: end_kyoku でパッチ
                     "outcome_tile_was_called": False,
@@ -404,14 +404,14 @@ def game_to_action_records(
             kawas = kws.get_kawas()
             all_kawa_lengths = [len(k.sutehai) for k in kawas]
 
-            reach_player_ids = {rp.player_id for rp in ks.reach_players}
-            reach_bitmask = sum(1 << pid for pid in reach_player_ids)
-            ipatsu_bitmask = sum(1 << rp.player_id for rp in ks.reach_players if rp.is_ipatsu)
-            actor_in_reach = bool(actor is not None and actor in reach_player_ids)
+            riichi_player_ids = {rp.player_id for rp in ks.riichi_players}
+            riichi_bitmask = sum(1 << pid for pid in riichi_player_ids)
+            ipatsu_bitmask = sum(1 << rp.player_id for rp in ks.riichi_players if rp.is_ipatsu)
+            actor_in_riichi = bool(actor is not None and actor in riichi_player_ids)
 
-            actor_reach_index: int | None = None
-            if actor is not None and kawas[actor].reach_index is not None:
-                actor_reach_index = kawas[actor].reach_index
+            actor_riichi_index: int | None = None
+            if actor is not None and kawas[actor].riichi_index is not None:
+                actor_riichi_index = kawas[actor].riichi_index
 
             is_tenchiho_actor: bool | None = ks.is_tenchiho[actor] if actor is not None else None
 
@@ -483,10 +483,10 @@ def game_to_action_records(
                 "actor_fuuro_count": actor_fuuro_count,
                 "actor_fuuro_types": actor_fuuro_types,
                 "all_kawa_lengths": all_kawa_lengths,
-                "actor_reach_index": actor_reach_index,
-                "reach_bitmask": reach_bitmask,
+                "actor_riichi_index": actor_riichi_index,
+                "riichi_bitmask": riichi_bitmask,
                 "ipatsu_bitmask": ipatsu_bitmask,
-                "actor_in_reach": actor_in_reach,
+                "actor_in_riichi": actor_in_riichi,
                 "actor_wind": actor_wind,
                 "is_chankan_rinshan": ks.is_chankan_rinshan,
                 "is_tenchiho_actor": is_tenchiho_actor,
@@ -518,7 +518,7 @@ def game_to_kawa_records(
     state: GameState | None = None
     kawa_bufs: list[list[dict[str, Any]]] = []
     discard_seqs: list[int] = []
-    is_reach_pending: list[bool] = []
+    is_riichi_pending: list[bool] = []
 
     for event in events:
         if event.type == "start_game":
@@ -529,7 +529,7 @@ def game_to_kawa_records(
             state = GameState(event)
             kawa_bufs = [[] for _ in range(4)]
             discard_seqs = [0, 0, 0, 0]
-            is_reach_pending = [False, False, False, False]
+            is_riichi_pending = [False, False, False, False]
             event_seq = 0
             continue
 
@@ -560,12 +560,12 @@ def game_to_kawa_records(
             continue
 
         if event.type == "reach":
-            is_reach_pending[event.actor] = True
+            is_riichi_pending[event.actor] = True
 
         elif event.type == "dahai":
             actor = event.actor
-            is_reach_discard = is_reach_pending[actor]
-            is_reach_pending[actor] = False
+            is_riichi_discard = is_riichi_pending[actor]
+            is_riichi_pending[actor] = False
 
             kawa_row: dict[str, Any] = {
                 "game_id": game_id,
@@ -575,7 +575,7 @@ def game_to_kawa_records(
                 "tile": event.pai,
                 "event_seq": event_seq,
                 "tsumogiri": event.tsumogiri,
-                "is_reach_discard": is_reach_discard,
+                "is_riichi_discard": is_riichi_discard,
                 "was_called": False,
                 "called_by": None,
                 "call_type": None,

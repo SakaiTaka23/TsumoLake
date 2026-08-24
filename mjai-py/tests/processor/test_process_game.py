@@ -109,7 +109,7 @@ def test_ron_agari_hora_info():
     assert h.ura_dora == []
 
 
-def test_reach_deducts_1000():
+def test_riichi_deducts_1000():
     events = parse_mjson_lines(REACH_GAME)
     result = process_game(events)
     kr = result.kyoku_results[0]
@@ -251,18 +251,18 @@ def test_double_ron_is_not_ryukyoku():
     assert kr.is_ryukyoku is False
 
 
-def test_reach_junme_recorded():
+def test_riichi_junme_recorded():
     # REACH_GAME: oya=0 が reach→dahai(4p)→reach_accepted の順。
     # oya の dahai でカウントされるため、reach_accepted 時点の junme=1 が記録される。
     events = parse_mjson_lines(REACH_GAME)
     result = process_game(events)
     kr = result.kyoku_results[0]
-    assert len(kr.reach_junme) == 1
-    assert kr.reach_junme[0] == 1
+    assert len(kr.riichi_junme) == 1
+    assert kr.riichi_junme[0] == 1
 
 
-def test_no_reach_junme_when_no_reach():
+def test_no_riichi_junme_when_no_riichi():
     events = parse_mjson_lines(TSUMO_AGARI)
     result = process_game(events)
     kr = result.kyoku_results[0]
-    assert kr.reach_junme == []
+    assert kr.riichi_junme == []

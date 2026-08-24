@@ -34,10 +34,10 @@ ACTION_REQUIRED_FIELDS = [
     "actor_fuuro_count",
     "actor_fuuro_types",
     "all_kawa_lengths",
-    "actor_reach_index",
-    "reach_bitmask",
+    "actor_riichi_index",
+    "riichi_bitmask",
     "ipatsu_bitmask",
-    "actor_in_reach",
+    "actor_in_riichi",
     "actor_wind",
     "is_chankan_rinshan",
     "is_tenchiho_actor",
@@ -55,7 +55,7 @@ KAWA_REQUIRED_FIELDS = [
     "tile",
     "event_seq",
     "tsumogiri",
-    "is_reach_discard",
+    "is_riichi_discard",
     "was_called",
     "called_by",
     "call_type",
@@ -140,18 +140,18 @@ class TestActionRecords:
                 f"副露なし dahai で手牌 {len(row['actor_tehai'])} 枚 (期待=14): {row['actor_tehai']}"  # noqa: E501
             )
 
-    def test_reach_bitmask_and_actor_in_reach_consistent(self, full_game):
-        """actor_in_reach == bool(reach_bitmask >> actor & 1) が全行で成立する。"""
+    def test_riichi_bitmask_and_actor_in_riichi_consistent(self, full_game):
+        """actor_in_riichi == bool(riichi_bitmask >> actor & 1) が全行で成立する。"""
         result, events = full_game
         records = game_to_action_records(result, events, game_id="gid")
         for row in records:
             actor = row["actor"]
             if actor is None:
                 continue
-            expected = bool(row["reach_bitmask"] >> actor & 1)
-            assert row["actor_in_reach"] == expected, (
-                f"reach_bitmask={row['reach_bitmask']:04b} actor={actor} "
-                f"actor_in_reach={row['actor_in_reach']} expected={expected}"
+            expected = bool(row["riichi_bitmask"] >> actor & 1)
+            assert row["actor_in_riichi"] == expected, (
+                f"riichi_bitmask={row['riichi_bitmask']:04b} actor={actor} "
+                f"actor_in_riichi={row['actor_in_riichi']} expected={expected}"
             )
 
     def test_game_id_propagated(self, full_game):

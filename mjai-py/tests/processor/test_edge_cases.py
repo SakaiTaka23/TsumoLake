@@ -65,7 +65,7 @@ def _dahai(actor: int, pai: str) -> Dahai:
     return Dahai(type="dahai", actor=actor, pai=pai, tsumogiri=False)
 
 
-def _reach(actor: int) -> Reach:
+def _riichi(actor: int) -> Reach:
     return Reach(type="reach", actor=actor)
 
 
@@ -284,14 +284,14 @@ class TestScoreConservation:
         for kr in result.kyoku_results:
             self._check_conservation(kr)
 
-    def test_reach_bet_conservation(self):
+    def test_riichi_bet_conservation(self):
         """reach_accepted deducts 1000 via score_state; hora deltas must include
         the kyotaku recovery (+1000 folded into winner's delta) so the total sum
         is still conserved when kyotaku=0 at start_kyoku."""
         events = [
             _sg(),
             _sk(scores=(25000, 25000, 25000, 25000)),  # kyotaku=0
-            _reach(actor=0),
+            _riichi(actor=0),
             _dahai(actor=0, pai="4p"),
             _reach_accepted(actor=0),
             _tsumo(actor=0, pai="1s"),
@@ -308,13 +308,13 @@ class TestScoreConservation:
         # When deltas already fold in the kyotaku, total sum is conserved
         assert sum(kr.scores_after) == sum(kr.scores_before)
 
-    def test_reach_bet_without_recovery_in_deltas(self):
+    def test_riichi_bet_without_recovery_in_deltas(self):
         """If hora deltas do NOT include the kyotaku, scores_after sum < scores_before sum
         (the 1000 is 'in transit' in kyotaku — this is the missing-kyotaku scenario)."""
         events = [
             _sg(),
             _sk(scores=(25000, 25000, 25000, 25000)),  # kyotaku=0
-            _reach(actor=0),
+            _riichi(actor=0),
             _dahai(actor=0, pai="4p"),
             _reach_accepted(actor=0),
             _tsumo(actor=0, pai="1s"),

@@ -34,10 +34,10 @@ class HoraContext:
     is_oya: bool
 
 
-def _reach_flags(state: GameState, actor: int) -> tuple[bool, bool, bool]:
-    for player in state.kyoku_state.reach_players:
+def _riichi_flags(state: GameState, actor: int) -> tuple[bool, bool, bool]:
+    for player in state.kyoku_state.riichi_players:
         if player.player_id == actor:
-            return True, player.is_double_reach, player.is_ipatsu
+            return True, player.is_double_riichi, player.is_ipatsu
     return False, False, False
 
 
@@ -60,7 +60,7 @@ def _build_context(
 ) -> HoraContext:
     is_tsumo = event.actor == event.target
     is_chankan = not is_tsumo and previous_event is not None and previous_event.type == "kakan"
-    is_riichi, is_double_riichi, is_ippatsu = _reach_flags(state, event.actor)
+    is_riichi, is_double_riichi, is_ippatsu = _riichi_flags(state, event.actor)
     hand = state.tehai_state.get()[event.actor]
 
     return HoraContext(

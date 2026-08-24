@@ -65,7 +65,7 @@ def _dahai(actor: int, pai: str) -> Dahai:
     return Dahai(type="dahai", actor=actor, pai=pai, tsumogiri=False)
 
 
-def _reach(actor: int) -> Reach:
+def _riichi(actor: int) -> Reach:
     return Reach(type="reach", actor=actor)
 
 
@@ -111,14 +111,14 @@ def make_tsumo_agari_events():
     ]
 
 
-def make_reach_hora_events():
+def make_riichi_hora_events():
     """start_kyoku → tsumo → dahai → reach → reach_accepted → tsumo → hora → end_kyoku → end_game"""
     return [
         _start_game(),
         _start_kyoku(scores=(25000, 25000, 25000, 25000), dora_marker="1m"),
         _tsumo(actor=0, pai="9p"),
         _dahai(actor=0, pai="9p"),
-        _reach(actor=0),
+        _riichi(actor=0),
         _dahai(actor=0, pai="4p"),
         _reach_accepted(actor=0),
         _tsumo(actor=0, pai="1s"),
@@ -166,16 +166,16 @@ def make_multi_kyoku_events():
 
 class TestReachHoraFlow:
     def test_returns_game_result(self):
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         assert isinstance(result, GameResult)
 
     def test_kyoku_result_count(self):
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         assert len(result.kyoku_results) == 1
 
-    def test_reach_accepted_deducts_before_hora_deltas(self):
+    def test_riichi_accepted_deducts_before_hora_deltas(self):
         """scores_before=25000 each; reach_accepted -> p0: 24000; hora deltas [+9000,-3000,-3000,-3000]"""
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         kr = result.kyoku_results[0]
         assert kr.scores_after[0] == 25000 - 1000 + 9000  # 33000
         assert kr.scores_after[1] == 25000 - 3000  # 22000
@@ -183,12 +183,12 @@ class TestReachHoraFlow:
         assert kr.scores_after[3] == 25000 - 3000  # 22000
 
     def test_hora_list_contains_one_hora(self):
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         kr = result.kyoku_results[0]
         assert len(kr.hora_list) == 1
 
     def test_hora_info_fields(self):
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         h = result.kyoku_results[0].hora_list[0]
         assert isinstance(h, HoraInfo)
         assert h.actor == 0
@@ -199,11 +199,11 @@ class TestReachHoraFlow:
         assert h.deltas == (9000, -3000, -3000, -3000)
 
     def test_is_ryukyoku_false(self):
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         assert result.kyoku_results[0].is_ryukyoku is False
 
     def test_scores_before(self):
-        result = process_game(make_reach_hora_events())
+        result = process_game(make_riichi_hora_events())
         kr = result.kyoku_results[0]
         assert kr.scores_before == (25000, 25000, 25000, 25000)
 

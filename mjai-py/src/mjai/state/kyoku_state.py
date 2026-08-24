@@ -18,10 +18,10 @@ from mjai.types.tiles import Tile
 
 
 @dataclass
-class ReachPlayerInfo:
+class RiichiPlayerInfo:
     player_id: PlayerID
     is_ipatsu: bool
-    is_double_reach: bool
+    is_double_riichi: bool
     junme: int = 0
 
 
@@ -44,30 +44,30 @@ class KyokuState:
         self.oya = start.oya
         self.is_chankan_rinshan = False
         self.is_tenchiho: list[bool] = [True, True, True, True]
-        self.reach_players: list[ReachPlayerInfo] = []
+        self.riichi_players: list[RiichiPlayerInfo] = []
         self.hora_players: list[HoraPlayerInfo] = []
         self.junme = 0
         self.kan_count: int = 0
-        self._is_double_reach: list[bool] = [True, True, True, True]
+        self._is_double_riichi: list[bool] = [True, True, True, True]
         self._last_pai: Tile = "1m"
         self._winds: list[str] = ["E", "S", "W", "N"]
 
     def handle(self, event: Event) -> None:
         if isinstance(event, ReachAccepted):
             self.kyotaku += 1
-            self.reach_players.append(
-                ReachPlayerInfo(
+            self.riichi_players.append(
+                RiichiPlayerInfo(
                     player_id=event.actor,
                     is_ipatsu=True,
-                    is_double_reach=self._is_double_reach[event.actor],
+                    is_double_riichi=self._is_double_riichi[event.actor],
                     junme=self.junme,
                 )
             )
 
         elif isinstance(event, (Ankan, Daiminkan, Chi, Kakan, Pon)):
             self.is_tenchiho = [False, False, False, False]
-            self._is_double_reach = [False, False, False, False]
-            for rp in self.reach_players:
+            self._is_double_riichi = [False, False, False, False]
+            for rp in self.riichi_players:
                 rp.is_ipatsu = False
 
         elif isinstance(event, Dahai) and event.actor == self.oya:
@@ -80,8 +80,8 @@ class KyokuState:
         if isinstance(event, Dahai):
             self.is_chankan_rinshan = False
             self.is_tenchiho[event.actor] = False
-            self._is_double_reach[event.actor] = False
-            for rp in self.reach_players:
+            self._is_double_riichi[event.actor] = False
+            for rp in self.riichi_players:
                 if rp.player_id == event.actor:
                     rp.is_ipatsu = False
             self._last_pai = event.pai

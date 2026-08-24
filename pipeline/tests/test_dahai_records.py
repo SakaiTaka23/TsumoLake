@@ -60,7 +60,7 @@ def _dahai(actor: int, pai: str, tsumogiri: bool = False) -> Dahai:
     return Dahai(type="dahai", actor=actor, pai=pai, tsumogiri=tsumogiri)
 
 
-def _reach(actor: int) -> Reach:
+def _riichi(actor: int) -> Reach:
     return Reach(type="reach", actor=actor)
 
 
@@ -141,7 +141,7 @@ class TestTehaiBeforeAfter:
             _sk(dora_marker="1m"),
             _tsumo(0, "9p"),
             _dahai(0, "9p"),
-            _reach(0),
+            _riichi(0),
             _dahai(0, "4p"),
             _reach_accepted(0),
             _tsumo(0, "1s"),
@@ -191,19 +191,19 @@ class TestTehaiBeforeAfter:
 
 
 # ---------------------------------------------------------------------------
-# Check 3: is_reach_discard=True の行の後、同 actor の actor_in_reach が True
+# Check 3: is_riichi_discard=True の行の後、同 actor の actor_in_riichi が True
 # ---------------------------------------------------------------------------
 
 
 class TestReachDiscardActorInReach:
-    def test_actor_in_reach_true_after_reach_discard(self):
-        """リーチ宣言打牌後、action_records で同 actor の次アクションは actor_in_reach=True。"""
+    def test_actor_in_riichi_true_after_reach_discard(self):
+        """リーチ宣言打牌後、action_records で同 actor の次アクションは actor_in_riichi=True。"""
         events = [
             _sg(),
             _sk(dora_marker="9m"),
             _tsumo(0, "9p"),
             _dahai(0, "9p"),
-            _reach(0),
+            _riichi(0),
             _dahai(0, "4p"),  # リーチ宣言打牌
             _reach_accepted(0),
             _tsumo(0, "1s"),
@@ -215,29 +215,29 @@ class TestReachDiscardActorInReach:
         action_recs = game_to_action_records(result, events)
 
         dahai_recs = game_to_dahai_records(result, events)
-        reach_discard_rows = [r for r in dahai_recs if r["is_reach_discard"]]
+        reach_discard_rows = [r for r in dahai_recs if r["is_riichi_discard"]]
         assert len(reach_discard_rows) == 1
 
         reach_actor = reach_discard_rows[0]["actor"]
 
-        # reach_accepted 以降の行で actor_in_reach=True のものが存在する
+        # reach_accepted 以降の行で actor_in_riichi=True のものが存在する
         after_reach_accepted = False
         for row in action_recs:
             if row["action_type"] == "reach_accepted" and row["actor"] == reach_actor:
                 after_reach_accepted = True
                 continue
             if after_reach_accepted and row["actor"] == reach_actor:
-                assert row["actor_in_reach"] is True
+                assert row["actor_in_riichi"] is True
                 break
 
-    def test_actor_in_reach_false_before_reach(self):
-        """リーチ前の打牌では actor_in_reach=False。"""
+    def test_actor_in_riichi_false_before_riichi(self):
+        """リーチ前の打牌では actor_in_riichi=False。"""
         events = [
             _sg(),
             _sk(dora_marker="9m"),
             _tsumo(0, "9p"),
             _dahai(0, "9p"),
-            _reach(0),
+            _riichi(0),
             _dahai(0, "4p"),
             _reach_accepted(0),
             _tsumo(0, "1s"),
@@ -248,7 +248,7 @@ class TestReachDiscardActorInReach:
         result = process_game(events)
         recs = game_to_action_records(result, events)
         first_dahai = next(r for r in recs if r["action_type"] == "dahai" and r["actor"] == 0)
-        assert first_dahai["actor_in_reach"] is False
+        assert first_dahai["actor_in_riichi"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -374,7 +374,7 @@ class TestScoreActor:
             _sk(scores=(25000, 25000, 25000, 25000)),
             _tsumo(0, "9p"),
             _dahai(0, "9p"),
-            _reach(0),
+            _riichi(0),
             _dahai(0, "4p"),
             _reach_accepted(0),
             _tsumo(0, "1s"),

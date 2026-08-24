@@ -251,12 +251,12 @@ def test_discriminator_dora():
     assert isinstance(e, Dora)
 
 
-def test_discriminator_reach():
+def test_discriminator_riichi():
     e = _event_adapter.validate_python({"type": "reach", "actor": 2})
     assert isinstance(e, Reach)
 
 
-def test_discriminator_reach_accepted():
+def test_discriminator_riichi_accepted():
     e = _event_adapter.validate_python({"type": "reach_accepted", "actor": 2})
     assert isinstance(e, ReachAccepted)
 

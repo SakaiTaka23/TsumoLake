@@ -19,7 +19,7 @@ from mjai.types.tiles import Tile
 class Kawa:
     sutehai: list[Tile] = field(default_factory=list)
     naki_index: list[int] = field(default_factory=list)
-    reach_index: int | None = None
+    riichi_index: int | None = None
 
 
 class KawaState:
@@ -27,15 +27,15 @@ class KawaState:
         self._kawas: list[Kawa] = [Kawa() for _ in range(4)]
         self._remaining: int = 70
         self._is_haitei_hotei: bool = False
-        self._reach_called: PlayerID | None = None
+        self._riichi_called: PlayerID | None = None
         self._naki_calls: list[list[tuple[int, int, str]]] = [[] for _ in range(4)]
 
     def handle(self, event: Event) -> None:
         if isinstance(event, (Dahai)):
             self._kawas[event.actor].sutehai.append(event.pai)
-            if self._reach_called is not None:
-                self._kawas[event.actor].reach_index = len(self._kawas[event.actor].sutehai) - 1
-            self._reach_called = None
+            if self._riichi_called is not None:
+                self._kawas[event.actor].riichi_index = len(self._kawas[event.actor].sutehai) - 1
+            self._riichi_called = None
 
         elif isinstance(event, Tsumo):
             self._remaining -= 1
@@ -52,10 +52,10 @@ class KawaState:
             self._naki_calls[target].append((discard_seq, event.actor, "ron"))
 
         elif isinstance(event, Reach):
-            self._reach_called = event.actor
+            self._riichi_called = event.actor
 
         elif isinstance(event, ReachAccepted):
-            self._reach_called = None
+            self._riichi_called = None
 
         if self._remaining == 0:
             self._is_haitei_hotei = True
@@ -67,8 +67,8 @@ class KawaState:
         return self._naki_calls[player_id]
 
     @property
-    def reach_called(self) -> int | None:
-        return self._reach_called
+    def riichi_called(self) -> int | None:
+        return self._riichi_called
 
     @property
     def remaining(self) -> int:

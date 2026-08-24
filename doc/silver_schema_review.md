@@ -7,15 +7,15 @@
 
 ## 0. サマリー
 
-| 観点            | 現状                                         | 評価                                                                        |
-| --------------- | -------------------------------------------- | --------------------------------------------------------------------------- |
-| GamesSchema     | 1ゲーム1行、メタ情報中心                     | 概ね妥当。段位/R/卓情報が欠落                                               |
-| KyokuSchema     | 1局1行、局サマリー                           | 二者和了時の情報欠損。リーチ順目が per-player でない（BRIEFING の要件未達） |
-| HoraSchema      | 1和了1行、役計算付き                         | 充実。`outcome_hora_yaku` の nullability 不整合のみ                         |
-| Dahai テーブル  | `to_records.py` に実装済みだが Silver 未定義 | **要追加**。BRIEFING のリーチ分析の中核                                     |
-| Action テーブル | 同上                                         | **要追加**。逐次アクション分析の中核。サイズ大                              |
-| Kawa テーブル   | 同上                                         | dahai と機能重複。**Silver には不要**（dahai で代替可能）                   |
-| パーティション  | `source={source}/year={year}`                | 大テーブルには月パーティション推奨                                          |
+| 観点 | 現状 | 評価 |
+|---|---|---|
+| GamesSchema | 1ゲーム1行、メタ情報中心 | 概ね妥当。段位/R/卓情報が欠落 |
+| KyokuSchema | 1局1行、局サマリー | 二者和了時の情報欠損。リーチ順目が per-player でない（BRIEFING の要件未達） |
+| HoraSchema | 1和了1行、役計算付き | 充実。`outcome_hora_yaku` の nullability 不整合のみ |
+| Dahai テーブル | `to_records.py` に実装済みだが Silver 未定義 | **要追加**。BRIEFING のリーチ分析の中核 |
+| Action テーブル | 同上 | **要追加**。逐次アクション分析の中核。サイズ大 |
+| Kawa テーブル | 同上 | dahai と機能重複。**Silver には不要**（dahai で代替可能） |
+| パーティション | `source={source}/year={year}` | 大テーブルには月パーティション推奨 |
 
 ---
 
@@ -38,20 +38,19 @@ class GamesSchema(pa.DataFrameModel):
 ```
 
 **妥当な点**:
-
 - `game_id` が主キーとして機能（`GAMES_KEY = ["game_id"]`）
 - `player_names` / `final_scores` / `final_ranks` を list で持つ設計は games が次元表として使いやすい
 - `room_id` を nullable にしているのは天鳳形式以外の game_id に配慮した良設計
 
 **改善点**:
 
-| 項目                  | 現状             | 提案                                                  | 備考                                                                                                               |
-| --------------------- | ---------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `game_date` 型        | `str` (YYYYMMDD) | `pl.Date`                                             | Polars の日付フィルタが使える。文字列のままでも Hive partition で year を切っているので実害は小さいが、Date 型推奨 |
-| 段位/R情報            | なし             | `player_dans: list[str]`, `player_ratings: list[int]` | **要実装**。`GameResult` 側に段位情報があるか要確認。鳳凰卓分析で R 帯別の母数比較に必須                           |
-| 卓種別                | なし             | `lobby: str` (例: "houou")                            | room_id から派生可能だが、ファクトとして持つ方がクエリが楽                                                         |
-| 対局長                | なし             | `game_type: str` ("hanchan" / "tonpuu")               | `--hanchan` 固定運用なら省略可だが、将来の三麻・東風で拡張性が必要                                                 |
-| uma/rank point ルール | なし             | `uma: list[int]`                                      | 順位点。`final_scores` だけだと着順の重みが不明                                                                    |
+| 項目 | 現状 | 提案 | 備考 |
+|---|---|---|---|
+| `game_date` 型 | `str` (YYYYMMDD) | `pl.Date` | Polars の日付フィルタが使える。文字列のままでも Hive partition で year を切っているので実害は小さいが、Date 型推奨 |
+| 段位/R情報 | なし | `player_dans: list[str]`, `player_ratings: list[int]` | **要実装**。`GameResult` 側に段位情報があるか要確認。鳳凰卓分析で R 帯別の母数比較に必須 |
+| 卓種別 | なし | `lobby: str` (例: "houou") | room_id から派生可能だが、ファクトとして持つ方がクエリが楽 |
+| 対局長 | なし | `game_type: str` ("hanchan" / "tonpuu") | `--hanchan` 固定運用なら省略可だが、将来の三麻・東風で拡張性が必要 |
+| uma/rank point ルール | なし | `uma: list[int]` | 順位点。`final_scores` だけだと着順の重みが不明 |
 
 **nullability**: `room_id` の nullable は妥当。それ以外は原則非 null で正しい。
 
@@ -88,7 +87,6 @@ class KyokuSchema(pa.DataFrameModel):
 ```
 
 **妥当な点**:
-
 - `KYOKU_KEY = ["game_id", "bakaze", "kyoku", "honba"]` で一意性を保証。`bakaze` を含めないと E1/S1/W1 衝突する点は正しく処理済み
 - `scores_before` / `scores_after` / `deltas` の3点セットは局次元分析の基本
 - `dora_markers` / `ura_dora_markers` を list で持つ設計は正しい
@@ -140,18 +138,17 @@ reach_junme: pl.List(pl.Int64) = pa.Field(nullable=False)
 HoraSchema は `outcome_hora_han` 等の `outcome_` prefix があるが、KyokuSchema には `hora_tile` 等に prefix がない。局アウトカムと局中イベント情報が混在している。
 
 **提案**: アウトカム系は `outcome_` prefix に統一。
-
 - `hora_tile` → `outcome_hora_tile`
 - `hora_is_ron` → `outcome_hora_is_ron`
 - `hora_winners` → `outcome_hora_winners`
 
 #### ⑤ その他の追加候補
 
-| フィールド                      | 用途                                                                                      | 実装状況 |
-| ------------------------------- | ----------------------------------------------------------------------------------------- | -------- |
-| `reach_declared: list[bool]`    | per-player リーチ有無（reach_player_ids から導出可能だが bool list の方がクエリしやすい） | 要実装   |
-| `num_kan: list[int]`            | per-player 暗槓/加槓数（num_kans は局合計）                                               | 要実装   |
-| `first_hora_junme: int \| None` | 最初の和了があった順目                                                                    | 要実装   |
+| フィールド | 用途 | 実装状況 |
+|---|---|---|
+| `reach_declared: list[bool]` | per-player リーチ有無（reach_player_ids から導出可能だが bool list の方がクエリしやすい） | 要実装 |
+| `num_kan: list[int]` | per-player 暗槓/加槓数（num_kans は局合計） | 要実装 |
+| `first_hora_junme: int \| None` | 最初の和了があった順目 | 要実装 |
 
 ---
 
@@ -180,7 +177,6 @@ class HoraSchema(pa.DataFrameModel):
 ```
 
 **妥当な点**:
-
 - `HORA_KEY = ["game_id", "bakaze", "kyoku", "honba", "actor"]` で一意。ダブロン時も actor が異なるので衝突しない
 - `target` を nullable にして自摸和（actor == target 扱いだが null で表現）を処理している設計は clean
 - `outcome_hora_verified` で役計算の検証状態を明示しているのは運用上重要
@@ -219,7 +215,6 @@ wait_type: str = pa.Field(nullable=True)                       # "両面" / "嵌
 順目別の和了分布分析に必要。
 
 **提案**:
-
 ```python
 hora_junme: int = pa.Field(ge=0, nullable=False)  # 要実装
 ```
@@ -229,7 +224,6 @@ hora_junme: int = pa.Field(ge=0, nullable=False)  # 要実装
 `actor` がリーチ者だったかどうかを hora 単体では判定できない（kyoku の `reach_player_ids` と join 必要）。
 
 **提案**:
-
 ```python
 is_reach_hora: bool = pa.Field(nullable=False)  # actor がリーチ中だったか。要実装
 is_ipatsu: bool = pa.Field(nullable=False)      # 一発フラグ。要実装
@@ -240,7 +234,6 @@ is_ipatsu: bool = pa.Field(nullable=False)      # 一発フラグ。要実装
 `ura_dora`（裏ドラ表示牌）はあるが、実際のドラ数・裏ドラ数・赤ドラ数がない。
 
 **提案**:
-
 ```python
 dora_count: int = pa.Field(ge=0, nullable=False)       # 表ドラ数（赤含む）。要実装
 ura_dora_count: int = pa.Field(ge=0, nullable=False)    # 裏ドラ数。要実装
@@ -253,18 +246,17 @@ aka_count: int = pa.Field(ge=0, nullable=False)         # 赤五の枚数。要�
 
 ### 2.1 提案サマリー
 
-| テーブル         | 粒度           | サイズ感                              | Silver 追加 | 理由                                                                 |
-| ---------------- | -------------- | ------------------------------------- | ----------- | -------------------------------------------------------------------- |
-| **DahaiSchema**  | 1打牌1行       | 中（games×40打牌/局×8局 ≒ games×320） | **追加**    | BRIEFING のリーチ分析の中核。tehai_before/after で待ち算出可能       |
-| **ActionSchema** | 1アクション1行 | 大（games×~500イベント）              | **追加**    | 逐次分析の中核。reach/chi/pon/kan 全部入り                           |
-| KawaSchema       | 1捨て牌1行     | 中（dahai と同等）                    | **不要**    | dahai と機能重複。dahai の方が情報豊富なので kawa は Silver から外す |
+| テーブル | 粒度 | サイズ感 | Silver 追加 | 理由 |
+|---|---|---|---|---|
+| **DahaiSchema** | 1打牌1行 | 中（games×40打牌/局×8局 ≒ games×320） | **追加** | BRIEFING のリーチ分析の中核。tehai_before/after で待ち算出可能 |
+| **ActionSchema** | 1アクション1行 | 大（games×~500イベント） | **追加** | 逐次分析の中核。reach/chi/pon/kan 全部入り |
+| KawaSchema | 1捨て牌1行 | 中（dahai と同等） | **不要** | dahai と機能重複。dahai の方が情報豊富なので kawa は Silver から外す |
 
 ### 2.2 DahaiSchema（推奨: Silver 追加）
 
 `game_to_dahai_records` の出力を Silver に昇格。BRIEFING のリーチ後放銃確率分析の中核テーブル。
 
 **ユースケース**:
-
 - リーチ宣言打牌の `tehai_after`（13枚）から待ち形を算出
 - `is_reach_discard` でリーチ宣言を特定
 - `outcome_tile_was_called` / `outcome_tile_called_by` で放銃/鳴かれを判定
@@ -328,7 +320,6 @@ class DahaiSchema(pa.DataFrameModel):
 `game_to_action_records` の出力を Silver に昇格。最も情報密度が高いがサイズも最大。
 
 **ユースケース**:
-
 - 鳴き（chi/pon/kan）のタイミング分析
 - リーチ宣言の前後コンテキスト分析
 - アクション列の逐次モデリング（強化学習的アプローチ）
@@ -403,7 +394,6 @@ class ActionSchema(pa.DataFrameModel):
 `game_to_kawa_records` の出力。捨て牌河専用テーブル。
 
 **Silver に追加しない理由**:
-
 - `DahaiSchema` と粒度が同一（1捨て牌1行）で情報が部分集合
 - `kawa` の `tile` / `tsumogiri` / `is_reach_discard` / `was_called` / `called_by` / `call_type` は全て `dahai` に含まれる（`call_type` は dahai で **要実装** だが追加コスト小）
 - 同じデータを2テーブルで持つとストレージ・更新コストが倍増
@@ -423,40 +413,37 @@ class ActionSchema(pa.DataFrameModel):
 ## 3. 既存テーブルへの追加フィールド提案（まとめ）
 
 ### GamesSchema
-
-| フィールド       | 型          | nullable | 実装状況                           |
-| ---------------- | ----------- | -------- | ---------------------------------- |
-| `player_dans`    | `list[str]` | False    | 要実装（GameResult 拡張が必要）    |
-| `player_ratings` | `list[int]` | False    | 要実装（同上）                     |
-| `lobby`          | `str`       | False    | 要実装（room_id から派生）         |
-| `game_type`      | `str`       | False    | 要実装（"hanchan" 固定なら省略可） |
-| `uma`            | `list[int]` | False    | 要実装                             |
+| フィールド | 型 | nullable | 実装状況 |
+|---|---|---|---|
+| `player_dans` | `list[str]` | False | 要実装（GameResult 拡張が必要） |
+| `player_ratings` | `list[int]` | False | 要実装（同上） |
+| `lobby` | `str` | False | 要実装（room_id から派生） |
+| `game_type` | `str` | False | 要実装（"hanchan" 固定なら省略可） |
+| `uma` | `list[int]` | False | 要実装 |
 
 ### KyokuSchema
-
-| フィールド            | 型            | nullable | 実装状況                                        |
-| --------------------- | ------------- | -------- | ----------------------------------------------- |
-| `reach_junme`         | `list[int]`   | False    | **要実装**（BRIEFING 要件）                     |
-| `hora_tiles`          | `list[str]`   | False    | 要実装（ダブロン対応。既存 `hora_tile` は削除） |
-| `hora_is_ron_list`    | `list[bool]`  | False    | 要実装（同上）                                  |
-| `hora_deal_in_player` | `int \| None` | True     | 要実装                                          |
-| `first_hora_junme`    | `int \| None` | True     | 要実装                                          |
+| フィールド | 型 | nullable | 実装状況 |
+|---|---|---|---|
+| `reach_junme` | `list[int]` | False | **要実装**（BRIEFING 要件） |
+| `hora_tiles` | `list[str]` | False | 要実装（ダブロン対応。既存 `hora_tile` は削除） |
+| `hora_is_ron_list` | `list[bool]` | False | 要実装（同上） |
+| `hora_deal_in_player` | `int \| None` | True | 要実装 |
+| `first_hora_junme` | `int \| None` | True | 要実装 |
 
 ### HoraSchema
-
-| フィールド          | 型          | nullable      | 実装状況                             |
-| ------------------- | ----------- | ------------- | ------------------------------------ |
-| `hora_hand`         | `list[str]` | False         | **要実装**（BRIEFING 要件）          |
-| `fuuro_count`       | `int`       | False         | 要実装                               |
-| `fuuro_types`       | `list[str]` | False         | 要実装                               |
-| `wait_tiles`        | `list[str]` | False         | 要実装（`/tmp/wait_core.py` 活用）   |
-| `wait_type`         | `str`       | True          | 要実装（同上）                       |
-| `hora_junme`        | `int`       | False         | 要実装                               |
-| `is_reach_hora`     | `bool`      | False         | 要実装                               |
-| `is_ipatsu`         | `bool`      | False         | 要実装                               |
-| `dora_count`        | `int`       | False         | 要実装                               |
-| `ura_dora_count`    | `int`       | False         | 要実装                               |
-| `aka_count`         | `int`       | False         | 要実装                               |
+| フィールド | 型 | nullable | 実装状況 |
+|---|---|---|---|
+| `hora_hand` | `list[str]` | False | **要実装**（BRIEFING 要件） |
+| `fuuro_count` | `int` | False | 要実装 |
+| `fuuro_types` | `list[str]` | False | 要実装 |
+| `wait_tiles` | `list[str]` | False | 要実装（`/tmp/wait_core.py` 活用） |
+| `wait_type` | `str` | True | 要実装（同上） |
+| `hora_junme` | `int` | False | 要実装 |
+| `is_reach_hora` | `bool` | False | 要実装 |
+| `is_ipatsu` | `bool` | False | 要実装 |
+| `dora_count` | `int` | False | 要実装 |
+| `ura_dora_count` | `int` | False | 要実装 |
+| `aka_count` | `int` | False | 要実装 |
 | `outcome_hora_yaku` | `list[str]` | False（修正） | 既存（nullable を False に変更のみ） |
 
 ---
@@ -474,23 +461,23 @@ lake/silver/{table}/source={source}/year={year}/data.parquet
 
 ### 4.2 問題点
 
-| 観点               | 問題                                                                                                                              |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| ファイルサイズ     | games/kyoku/hora は月次12Kゲームでも数十MBで問題ない。**dahai/action は月次で 1-2GB** に達し、1ファイルだとクエリの並列度が下がる |
-| パーティション粒度 | year のみ。action テーブルで年跨ぎクエリを走らせると全ファイルスキャンになる                                                      |
-| 追記コスト         | `_write_parquet` が既存ファイルを read→concat→write するので、大ファイルになるほど追記が遅い                                      |
+| 観点 | 問題 |
+|---|---|
+| ファイルサイズ | games/kyoku/hora は月次12Kゲームでも数十MBで問題ない。**dahai/action は月次で 1-2GB** に達し、1ファイルだとクエリの並列度が下がる |
+| パーティション粒度 | year のみ。action テーブルで年跨ぎクエリを走らせると全ファイルスキャンになる |
+| 追記コスト | `_write_parquet` が既存ファイルを read→concat→write するので、大ファイルになるほど追記が遅い |
 
 ### 4.3 提案
 
 #### テーブル別のパーティション戦略
 
-| テーブル   | パーティション                              | 理由                                     |
-| ---------- | ------------------------------------------- | ---------------------------------------- |
-| games      | `source={source}/year={year}`（現状維持）   | 1ゲーム1行、サイズ小。変更不要           |
-| kyoku      | `source={source}/year={year}`（現状維持）   | 1ゲーム約8行、サイズ小。変更不要         |
-| hora       | `source={source}/year={year}`（現状維持）   | 1ゲーム約1-2行、サイズ小。変更不要       |
-| **dahai**  | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。1パーティション数百MB |
-| **action** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。同上                  |
+| テーブル | パーティション | 理由 |
+|---|---|---|
+| games | `source={source}/year={year}`（現状維持） | 1ゲーム1行、サイズ小。変更不要 |
+| kyoku | `source={source}/year={year}`（現状維持） | 1ゲーム約8行、サイズ小。変更不要 |
+| hora | `source={source}/year={year}`（現状維持） | 1ゲーム約1-2行、サイズ小。変更不要 |
+| **dahai** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。1パーティション数百MB |
+| **action** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。同上 |
 
 #### ファイル分割
 
@@ -725,20 +712,17 @@ class ActionSchema(pa.DataFrameModel):
 ## 6. 実装優先度
 
 ### Phase 1（BRIEFING のリーチ分析を Silver で完結させるために必要）
-
 1. **DahaiSchema 追加** — `game_to_dahai_records` に `bakaze/kyoku/honba/oya/junme/dora_markers/scores/fuuro_*/actor_in_reach/outcome_*` を **要実装** して Silver 書き出し
 2. **HoraSchema に `hora_hand`, `wait_tiles`, `wait_type` 追加** — `/tmp/wait_core.py` を pipeline に組み込み
 3. **KyokuSchema に `reach_junme` 追加** — `game_to_kyoku_records` 拡張
 4. **`outcome_hora_yaku` の nullable 修正**
 
 ### Phase 2（分析基盤の拡充）
-
 5. ActionSchema 追加（`to_records.py` は実装済み、スキーマ定義と `bronze_to_silver.py` の書き出しのみ）
 6. HoraSchema に `dora_count/ura_dora_count/aka_count/hora_junme/is_reach_hora/is_ipatsu` 追加
 7. GamesSchema に `player_dans/player_ratings/lobby/game_type/uma` 追加
 
 ### Phase 3（スケール対応）
-
 8. dahai/action テーブルの月パーティション導入
 9. `_write_parquet` をファイル分割追記方式に変更
 10. 既存 year-only パーティションからのマイグレーションスクリプト

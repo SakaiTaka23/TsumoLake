@@ -203,15 +203,74 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 ---
 
-## 🟡 ④ 日付単位のParquet分割への移行
+## 🟡 ④ actions/kyoku に `month=` Hive パーティションを追加
 
-**現状**: `year=YYYY/data.parquet` の単一ファイル構成。追記のたびに全件を読み書きするため、データ量に比例してコストが増える。並行実行もできない。
+**背景**: データアナリスト・Pythonエンジニアのレビューで指摘（2026-08-18）。
 
-**やること**: `data-YYYYMMDD.parquet` に分割し、読み込みは `pl.scan_parquet(".../data-*.parquet")` のglobで束ねる。
+**現状**: `silver/actions/source=tenhou/year=2026/` の年単位構成。`actions` は年間数百万〜数千万行規模になり得るため、Parquetファイルが肥大化する。
 
-**タイミング**: 天鳳全期間（約250万対局）へ拡張する前。現状の規模（12,188対局）では不要。
+**やること**:
 
-**参考**: `doc/data-lake.md`「将来の改善案（推奨構造）」
+| テーブル | 変更前 | 変更後 |
+|---|---|---|
+| `actions` | `year=2026/part-0000.parquet` | `year=2026/month=01/part-0000.parquet` |
+| `kyoku` | `year=2026/part-0000.parquet` | `year=2026/month=01/part-0000.parquet` |
+| `games` | 変更なし（年間行数が少ない） | — |
+| `hora` | 変更なし（年間行数が少ない） | — |
+
+**Dagster 対応**:
+- パーティションキーを `"2026-01"` 形式（`year-month`）に変更すると `year=` / `month=` 両方をひとつのキーで管理できる
+- `MonthlyPartitionsDefinition` が使える
+
+**Polars 読み込み（`hive_partitioning=True` 必須）**:
+```python
+df = pl.scan_parquet(
+    "lake/silver/actions/**/*.parquet",
+    hive_partitioning=True,
+)
+# .filter(pl.col("year") == 2026, pl.col("month") == 1) で述語プッシュダウンが効く
+```
+
+**ファイル命名**: `part-{n:04d}.parquet` に統一（例: `part-0000.parquet`）。
+
+**タイミング**: 天鳳全期間（約250万対局）へ拡張する前。現状の規模（12,188対局）では不要だが、`actions` テーブル追加（P0-A）と同時に設計しておく。
+
+---
+
+## 🟡 ⑥ `quarantine/_quarantine_log.parquet` の記録
+
+**やること**: quarantine にファイルを移動した際、失敗理由・元ファイル名・タイムスタンプを `quarantine/_quarantine_log.parquet` に追記する。
+
+```
+quarantine/
+└── _quarantine_log.parquet  # game_id, source_file, reason, failed_at, partition_key, run_id
+```
+
+**対象ファイル**: `pipeline/dagster_pipeline/assets.py` の `_load_bronze_files()`（現状は `context.log.error` のみ。Parquet ログへの追記が未実装）。
+
+---
+
+## 🟡 ⑦ `reach_player_ids` / `reach_junme` を Struct 型に統合
+
+**背景**: コードレビュー（2026-08-21）で指摘。
+
+**現状**: `KyokuSchema` の `reach_player_ids: List[Int64]` と `reach_junme: List[Int64]` が parallel arrays になっており、Polars で `zip` 相当の操作が書きにくい。`explode` を片方だけかけると対応関係が崩れる。
+
+**やること**:
+
+```python
+# 理想形（pandera-polars の Struct サポートが安定したら移行）
+reach_info: pl.List(pl.Struct({"player_id": pl.Int64, "junme": pl.Int64}))
+```
+
+分析時は `explode("reach_info").unnest("reach_info")` で自然に展開できる。
+
+**タイミング**: pandera-polars の Struct 型スキーマ定義サポートが安定してから。現状は両列を同時に `explode` することをドキュメントで明記して運用する。
+
+**対象ファイル**:
+- `pipeline/dagster_pipeline/silver_schema.py` — `KyokuSchema`
+- `pipeline/dagster_pipeline/to_records.py` — `game_to_kyoku_records()`
+- `doc/` の分析ガイド — 同時 explode の注意書き追加
 
 ---
 

@@ -87,6 +87,7 @@ def process_game(events: list[Event]) -> GameResult:
                     junme_final=ks.junme,
                     num_reach_players=len(ks.reach_players),
                     reach_player_ids=[rp.player_id for rp in ks.reach_players],
+                    reach_junme=[rp.junme for rp in ks.reach_players],
                     num_kans=ks.kan_count,
                     total_discards=total_discards,
                     ura_dora_markers=ura_dora_markers,

@@ -233,6 +233,66 @@ class TestKyokuState:
         ks.handle(_dahai(actor=0, pai="4p"))
         assert ks.reach_players[0].is_ipatsu is False
 
+    def test_reach_accepted_records_junme(self):
+        # oya=0: junme increments on each dahai by actor 0
+        start = _make_start_kyoku(oya=0)
+        ks = KyokuState(start)
+        ks.handle(_tsumo(actor=0, pai="9m"))
+        ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 1
+        ks.handle(_tsumo(actor=1, pai="9m"))
+        ks.handle(_dahai(actor=1, pai="9m"))
+        ks.handle(_tsumo(actor=2, pai="9m"))
+        ks.handle(_dahai(actor=2, pai="9m"))
+        ks.handle(_tsumo(actor=3, pai="9m"))
+        ks.handle(_dahai(actor=3, pai="9m"))
+        ks.handle(_tsumo(actor=0, pai="9m"))
+        ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 2
+        ks.handle(_tsumo(actor=1, pai="9m"))
+        ks.handle(_dahai(actor=1, pai="9m"))
+        ks.handle(_tsumo(actor=2, pai="9m"))
+        ks.handle(_dahai(actor=2, pai="9m"))
+        ks.handle(_tsumo(actor=3, pai="9m"))
+        ks.handle(_dahai(actor=3, pai="9m"))
+        ks.handle(_tsumo(actor=0, pai="9m"))
+        ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 3
+        ks.handle(_tsumo(actor=1, pai="1m"))
+        ks.handle(_reach(actor=1))
+        ks.handle(_dahai(actor=1, pai="1m"))
+        ks.handle(_reach_accepted(actor=1))
+        assert len(ks.reach_players) == 1
+        assert ks.reach_players[0].junme == 3
+
+    def test_multiple_reach_players_record_different_junme(self):
+        # oya=0: player 1 reaches at junme=2, player 2 reaches at junme=5
+        start = _make_start_kyoku(oya=0)
+        ks = KyokuState(start)
+
+        def _round(junme_after: int) -> None:
+            """Simulate one full round: all 4 players draw and discard."""
+            for actor in range(4):
+                ks.handle(_tsumo(actor=actor, pai="9m"))
+                ks.handle(_dahai(actor=actor, pai="9m"))
+            assert ks.junme == junme_after
+
+        _round(1)
+        _round(2)
+        # player 1 reaches at junme=2
+        ks.handle(_tsumo(actor=1, pai="1m"))
+        ks.handle(_reach(actor=1))
+        ks.handle(_dahai(actor=1, pai="1m"))
+        ks.handle(_reach_accepted(actor=1))
+        assert ks.reach_players[0].junme == 2
+
+        _round(3)
+        _round(4)
+        _round(5)
+        # player 2 reaches at junme=5
+        ks.handle(_tsumo(actor=2, pai="1m"))
+        ks.handle(_reach(actor=2))
+        ks.handle(_dahai(actor=2, pai="1m"))
+        ks.handle(_reach_accepted(actor=2))
+        assert ks.reach_players[1].junme == 5
+
 
 # ---------------------------------------------------------------------------
 # DoraState

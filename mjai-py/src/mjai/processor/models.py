@@ -29,6 +29,7 @@ class KyokuResult:
     junme_final: int = 0
     num_reach_players: int = 0
     reach_player_ids: list[PlayerID] = field(default_factory=list)
+    reach_junme: list[int] = field(default_factory=list)
     num_kans: int = 0
     total_discards: int = 0
     ura_dora_markers: list[Tile] = field(default_factory=list)

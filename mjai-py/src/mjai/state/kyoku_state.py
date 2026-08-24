@@ -22,6 +22,7 @@ class ReachPlayerInfo:
     player_id: PlayerID
     is_ipatsu: bool
     is_double_reach: bool
+    junme: int = 0
 
 
 @dataclass
@@ -59,6 +60,7 @@ class KyokuState:
                     player_id=event.actor,
                     is_ipatsu=True,
                     is_double_reach=self._is_double_reach[event.actor],
+                    junme=self.junme,
                 )
             )
 

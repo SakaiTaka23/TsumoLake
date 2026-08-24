@@ -12,9 +12,8 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-
-from mjai import GameResult, KyokuResult, parse_mjson_lines, process_game
 from dagster_pipeline.to_records import game_to_hora_records, game_to_kyoku_records
+from mjai import GameResult, KyokuResult, parse_mjson_lines, process_game
 
 FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 FIXTURE_FILES = sorted(FIXTURES.glob("*.mjson"))

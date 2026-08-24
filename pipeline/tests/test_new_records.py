@@ -3,9 +3,8 @@
 from pathlib import Path
 
 import pytest
-
-from mjai import parse_mjson_lines, process_game
 from dagster_pipeline.to_records import game_to_action_records, game_to_kawa_records
+from mjai import parse_mjson_lines, process_game
 
 FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 
@@ -138,7 +137,7 @@ class TestActionRecords:
         no_fuuro = [r for r in dahai_rows if r["actor_fuuro_count"] == 0]
         for row in no_fuuro:
             assert len(row["actor_tehai"]) == 14, (
-                f"副露なし dahai で手牌 {len(row['actor_tehai'])} 枚 (期待=14): {row['actor_tehai']}"
+                f"副露なし dahai で手牌 {len(row['actor_tehai'])} 枚 (期待=14): {row['actor_tehai']}"  # noqa: E501
             )
 
     def test_reach_bitmask_and_actor_in_reach_consistent(self, full_game):

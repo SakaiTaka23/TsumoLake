@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from dagster_pipeline.to_records import game_to_dahai_records, game_to_kyoku_records
 from mjai import parse_mjson_lines, process_game
 from mjai.types.events import (
     Dahai,
@@ -15,7 +16,6 @@ from mjai.types.events import (
     StartKyoku,
     Tsumo,
 )
-from dagster_pipeline.to_records import game_to_dahai_records, game_to_kyoku_records
 
 FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 

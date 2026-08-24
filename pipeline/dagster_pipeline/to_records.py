@@ -11,8 +11,8 @@ if TYPE_CHECKING:
 
 try:
     from mjai.yaku import (
-        HoraContext,
-        YakuResult,
+        HoraContext,  # noqa: F401
+        YakuResult,  # noqa: F401
         build_hora_contexts,
         evaluate_hora,
         verify_against_deltas,
@@ -53,6 +53,7 @@ def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
                 "junme_final": kyoku.junme_final,
                 "num_reach_players": kyoku.num_reach_players,
                 "reach_player_ids": list(kyoku.reach_player_ids),
+                "reach_junme": list(kyoku.reach_junme),
                 "num_kans": kyoku.num_kans,
                 "total_discards": kyoku.total_discards,
                 "deltas": deltas,
@@ -184,6 +185,9 @@ def game_to_dahai_records(
                     row_buf[buf_idx]["outcome_tile_was_called"] = was_called
                     row_buf[buf_idx]["outcome_tile_called_by"] = called_by
 
+            for row in row_buf:
+                row.pop("_actor", None)
+                row.pop("_discard_seq", None)
             records.extend(row_buf)
             row_buf = []
             state = None
@@ -340,12 +344,15 @@ def game_to_action_records(
             elif ryukyoku_deltas is not None:
                 outcome_deltas = list(ryukyoku_deltas)
 
+            is_double_ron_kyoku = len(outcome_hora_winners) > 1
             for row in kyoku_buf:
                 row["outcome_is_hora"] = is_hora
                 row["outcome_hora_winners"] = list(outcome_hora_winners)
                 row["outcome_deltas"] = list(outcome_deltas)
                 a = row["actor"]
                 row["outcome_delta_actor"] = outcome_deltas[a] if a is not None else None
+                if row["action_type"] == "hora":
+                    row["is_double_ron"] = is_double_ron_kyoku
 
             records.extend(kyoku_buf)
             state = None

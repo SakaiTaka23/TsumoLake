@@ -227,7 +227,12 @@ def actions(context: AssetExecutionContext) -> pl.DataFrame:
         rows.extend(recs)
     if not rows:
         return pl.DataFrame()
-    df = ActionSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)
+    df_raw = _normalize_df_tiles(pl.DataFrame(rows))
+    before = df_raw.height
+    df_deduped = df_raw.unique(subset=["game_id", "kyoku_seq", "event_seq"])
+    if df_deduped.height < before:
+        context.log.warning(f"actions: {before - df_deduped.height} 重複行を除去 ({before} → {df_deduped.height})")
+    df = ActionSchema.validate(df_deduped, lazy=True)
     context.log.info(f"actions: {df.height} 行")
     return df
 

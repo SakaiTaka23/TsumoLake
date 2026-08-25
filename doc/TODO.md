@@ -21,7 +21,7 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 2026-08-17 のスキーマレビューを受けて P0 タスクを追加。依存関係を考えると以下の順が自然。
 
 ```
-🟡 ⓪-A actions テーブル追加（ほぼ完了・重複排除キーのみ残存）
+✅ ⓪-A actions テーブル追加（完了・2026-08-25）
 ✅ ⓪-B riichi_junme 追加（完了・2026-08-25 確認）
         ↓
 🔴 ⓪-C hora_hand / wait_* 追加（wait_core.py をゼロから実装が必要）
@@ -37,13 +37,14 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 
 | 優先 | タスク | 対象 | mjai-py 変更 | 工数目安 | 状態 |
 |---|---|---|---|---|---|
-| P0 | `actions` テーブル追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日以内 | 🟡 ほぼ完了（重複排除未実装） |
+| P0 | `actions` テーブル追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日以内 | ✅ 完了（2026-08-25） |
 | P0 | `riichi_junme` 追加 | `mjai-py` 3ファイル + `pipeline/dagster_pipeline/` 2ファイル | **必要** | 2〜3時間 | ✅ 完了 |
 | P0 | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日〜1日 | 🔴 未着手 |
 | 🟡 | `to_records.py` 残存コード削除 | `mjai-py/src/mjai/export/to_records.py` | 不要 | 数分 | 未着手 |
 | 🟡 | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 不要 | 1時間 | 未着手 |
 | 🟡 | 翻数・符・役名の再計算（riichienv） | `mjai-py` + `pipeline/dagster_pipeline/` | 必要 | 1〜2日 | 未着手 |
 | 🟡 | 日付単位 Parquet 分割への移行 | `pipeline/dagster_pipeline/` + `lake/` | 不要 | 0.5日 | `actions` は対応済み・`kyoku` 要確認 |
+| 🟡 | games/kyoku/hora への重複排除横展開の判断 | `pipeline/dagster_pipeline/` | 不要 | 数時間 | 未着手（後述） |
 
 各タスクの変更ファイル一覧は `doc/pipeline.md`「Silver スキーマ拡張の実装スコープ」を参照。
 
@@ -64,9 +65,9 @@ quarantine 0件（全件がJSON・Pydantic・`process_game()`の3段階を通過
 
 ---
 
-## 🟡 P0-A: `actions` テーブル追加（ほぼ完了・2026-08-25 確認）
+## ✅ 完了: P0-A `actions` テーブル追加（2026-08-25）
 
-**実装場所**: `pipeline/dagster_pipeline/`（当初想定の `pipeline/` 直下ではなく Dagster アーキテクチャに変更済み）
+**実装場所**: `pipeline/dagster_pipeline/`
 
 | 要件 | 状態 |
 |---|---|
@@ -74,9 +75,15 @@ quarantine 0件（全件がJSON・Pydantic・`process_game()`の3段階を通過
 | `game_to_action_records()`（11アクションタイプ対応）| ✅ 実装済み |
 | `actions` Dagster `@asset`（`source/year/month/date` パーティションで書き込み） | ✅ 実装済み |
 | `source`, `game_date`, `year`, `month` を各行に付与 | ✅ 実装済み |
-| 重複排除キー `["game_id", "kyoku_seq", "event_seq"]` | ❌ **未実装** |
+| 重複排除キー `["game_id", "kyoku_seq", "event_seq"]` | ✅ 実装済み（2026-08-25） |
 
-**残件**: 重複排除キーの明示的な定義がない。現状はデイリーパーティション単位の上書き方式のため、同一日を再実行するとレコードが重複しうる。Dagster の冪等実行で運用上はカバーできるが、スキーマ上の定義として残っている。
+**実装内容（重複排除キー）**:
+- `ActionSchema.Config.unique = ["game_id", "kyoku_seq", "event_seq"]` — Pandera スキーマレベルでの一意性制約（トリップワイヤー）
+- `assets.py` の `actions` アセット内で `df.unique(subset=[...])` による事前 dedup — 重複が混入した場合は `context.log.warning` で件数を記録してパイプラインを継続
+
+**レビューで判明した設計上の注意点（2026-08-25）**:
+
+> actions のみ dedup + Config.unique を追加した理由: `game_to_action_records` は MJSON イベントストリームをステートフルに走査するため、`game_to_kyoku_records` / `game_to_hora_records`（GameResult リストを単純展開）と比べて重複イベントの影響を受けやすい。また行数規模（100〜500行/ゲーム）が大きく、バグが表面化しやすい。
 
 ---
 
@@ -174,21 +181,6 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 ---
 
-## 🟡 ⑤ Pandera スキーマから DBML 自動生成
-
-**対象**: `pipeline/dagster_pipeline/silver_schema.py` → `doc/schema.dbml`（新規）
-
-`silver_schema.py` の `DataFrameModel` サブクラスを inspect して DBML を出力するスクリプトを `pipeline/dagster_pipeline/gen_dbml.py` として追加する。スキーマと doc の二重管理をなくすことが目的。
-
-生成した DBML は `dbdocs build doc/schema.dbml` で Swagger UI 風の Web ページとして公開できる（サーバー不要・CLI のみ）。
-
-**やること:**
-- `pipeline/dagster_pipeline/gen_dbml.py` を新規作成（Pandera の `DataFrameModel` → DBML 変換）
-- `doc/schema.dbml` を生成物として出力
-- 必要なら `dbdocs` の CLI セットアップ手順を `doc/operations.md` に追記
-
----
-
 ## 🟡 ④ actions/kyoku に `month=` Hive パーティションを追加
 
 **背景**: データアナリスト・Pythonエンジニアのレビューで指摘（2026-08-18）。
@@ -216,6 +208,21 @@ df = pl.scan_parquet(
 )
 # .filter(pl.col("year") == 2026, pl.col("month") == 1) で述語プッシュダウンが効く
 ```
+
+---
+
+## 🟡 ⑤ Pandera スキーマから DBML 自動生成
+
+**対象**: `pipeline/dagster_pipeline/silver_schema.py` → `doc/schema.dbml`（新規）
+
+`silver_schema.py` の `DataFrameModel` サブクラスを inspect して DBML を出力するスクリプトを `pipeline/dagster_pipeline/gen_dbml.py` として追加する。スキーマと doc の二重管理をなくすことが目的。
+
+生成した DBML は `dbdocs build doc/schema.dbml` で Swagger UI 風の Web ページとして公開できる（サーバー不要・CLI のみ）。
+
+**やること:**
+- `pipeline/dagster_pipeline/gen_dbml.py` を新規作成（Pandera の `DataFrameModel` → DBML 変換）
+- `doc/schema.dbml` を生成物として出力
+- 必要なら `dbdocs` の CLI セットアップ手順を `doc/operations.md` に追記
 
 ---
 
@@ -256,6 +263,40 @@ riichi_info: pl.List(pl.Struct({"player_id": pl.Int64, "junme": pl.Int64}))
 
 ---
 
+## 🟡 ⑧ games/kyoku/hora への重複排除横展開の判断
+
+**背景**: P0-A コードレビュー（2026-08-25）でアーキテクトから指摘。
+
+**現状**: P0-A で `actions` のみ dedup + `Config.unique` を追加した。他の3テーブルには未設定。
+
+**各テーブルの重複リスク分析**（レビュー時の知見）:
+
+| テーブル | 生成ロジック | 重複リスク | 横展開が必要か |
+|---|---|---|---|
+| `games` | 1ファイル = 1行（`game_id = path.stem`） | ファイルシステムが一意性を保証 → ほぼゼロ | 不要 |
+| `kyoku` | `result.kyoku_results` を単純展開 | `process_game` がリスト重複を返す場合のみ | 低優先 |
+| `hora` | `kyoku.hora_list` を単純展開 | 同上 | 低優先 |
+| `actions` | イベントストリームをステートフル走査 | 不正イベントや `start_kyoku` 繰り返しの影響を受けやすい | ✅ 対応済み |
+
+**actions だけが重複しやすい構造的な理由**: `event_seq` は `start_kyoku` ごとにリセットされるカウンタで管理しており、ステートマシンを経由するため。kyoku/hora は単純なリスト展開であり、上流 `process_game` が正しければ重複しない。
+
+**もし横展開する場合の自然 PK**:
+
+```python
+# games
+Config.unique = ["game_id"]
+
+# kyoku（kyoku_seq は KyokuSchema に存在しないため複合キーで代替）
+Config.unique = ["game_id", "bakaze", "kyoku", "honba"]
+
+# hora（ダブルロンでも actor が異なる）
+Config.unique = ["game_id", "bakaze", "kyoku", "honba", "actor"]
+```
+
+**推奨アクション**: Bronze 層での重複ファイル混入が疑われる場合は `_load_bronze_files()` で `game_id` 重複を検出して警告する方が根本的。`process_game` が重複 KyokuResult を返す可能性があるならライブラリ側で修正する。dedup の横展開はその後に検討。
+
+---
+
 ## 背景メモ（次セッション用）
 
 - `2026-tenho-logs/*.mjson` が Bronze として存在する（12188ファイル、2026年1月分）
@@ -268,6 +309,6 @@ riichi_info: pl.List(pl.Struct({"player_id": pl.Int64, "junme": pl.Int64}))
 - **翻数・符・役名は Bronze の MJSON に直接は存在しない**（天鳳の `hora` イベントは `type` / `actor` / `target` / `deltas` / `ura_markers` の5キーのみ。2026年1月分7,213件で確認）。ただし houou 牌譜は `start_kyoku.tehais` に**4人全員の配牌が開示されている**ため（2,000ファイルで確認、マスク0件）、イベント列から**再計算できる**。RiichiEnv 使用で単一和了局の一致率99.99%。手順とスコープは `doc/yaku-recalculation.md` を参照
 - 一方 `ryukyoku` イベントは `type` / `deltas` の2キーのみで、**流局理由は復元不可能**（荒牌平局・九種九牌・四風連打は打牌列から判定可能だが、四家立直・三家和・四槓散了の区別はつかない）
 - パイプラインは Dagster ベースに変更済み（`pipeline/dagster_pipeline/` 配下）。当初の `pipeline/bronze_to_silver.py` は廃止され、`assets.py` の `@asset` デコレータで `games` / `kyoku` / `actions` / `hora` の各テーブルを定義
-- **P0-B は実装済み、P0-A はほぼ実装済み（重複排除キーのみ残存）**（2026-08-25 確認）。次の P0 は P0-C（`hora_hand`/`wait_tiles`/`wait_type`）
+- **P0-A・P0-B は実装済み**（2026-08-25 確認）。次の P0 は P0-C（`hora_hand`/`wait_tiles`/`wait_type`）
 - `/tmp/wait_core.py`（P0-C で使用予定の待ち形計算モジュール）は消失。P0-C 実装時はゼロから書き起こし
 - `pipeline/dagster_pipeline/silver_schema.py` の Pandera 検証は書き出し前に実行されるが、失敗時は警告のみでクラッシュしない

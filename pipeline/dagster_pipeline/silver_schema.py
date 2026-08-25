@@ -125,3 +125,4 @@ class ActionSchema(pa.DataFrameModel):
 
     class Config:
         coerce = True
+        unique = ["game_id", "kyoku_seq", "event_seq"]

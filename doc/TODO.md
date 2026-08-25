@@ -11,7 +11,7 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 | 1 | `.gitignore` `.python-version` `pyproject.toml` `uv.lock` | Git/プロジェクト基盤。uv workspaceの設定 |
 | 2 | `CLAUDE.md` `README.md` `doc/` `mjai-ts-review.md` | ドキュメント類。コードと独立しているので確認しやすい |
 | 3 | `mjai-py/` | ライブラリ本体。`types/` → `parser/` → `state/` → `processor/` → `yaku/` の順で見ると自然 |
-| 4 | `pipeline/` | `bronze_to_silver.py` と `silver_schema.py` の2ファイル。mjai-pyに依存するので後 |
+| 4 | `pipeline/dagster_pipeline/` | `assets.py`・`silver_schema.py`・`to_records.py` など。mjai-pyに依存するので後 |
 | 5 | `analysis/` | notebookは出力セルが大きい（各300KB）ので、コミット前に出力クリアを検討 |
 
 ---
@@ -21,11 +21,10 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 2026-08-17 のスキーマレビューを受けて P0 タスクを追加。依存関係を考えると以下の順が自然。
 
 ```
-⓪-A actions テーブル追加（mjai-py 変更なし・最速）
-        ↓  並行可
-⓪-B riichi_junme 追加（mjai-py 3ファイル変更が必要）
-        ↓  並行可
-⓪-C hora_hand / wait_* 追加（pipeline のみ・wait_core.py 正式化）
+🟡 ⓪-A actions テーブル追加（ほぼ完了・重複排除キーのみ残存）
+✅ ⓪-B riichi_junme 追加（完了・2026-08-25 確認）
+        ↓
+🔴 ⓪-C hora_hand / wait_* 追加（wait_core.py をゼロから実装が必要）
         ↓  P0 完了後
 ① to_records.py の残存コード削除
         ↓  同じ mjai-py 内。②のテストが①のリファクタの安全網になる
@@ -36,15 +35,15 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 ④ 日付単位のParquet分割への移行  （天鳳全期間へ拡張する前）
 ```
 
-| 優先 | タスク | 対象 | mjai-py 変更 | 工数目安 |
-|---|---|---|---|---|
-| P0 | `actions` テーブル追加 | `pipeline/` のみ | **不要** | 半日以内 |
-| P0 | `riichi_junme` 追加 | `mjai-py` 3ファイル + `pipeline/` 2ファイル | **必要** | 2〜3時間 |
-| P0 | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/` のみ | **不要** | 半日 |
-| 🟡 | `to_records.py` 残存コード削除 | `pipeline/to_records.py` | 不要 | 数分 |
-| 🟡 | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 不要 | 1時間 |
-| 🟡 | 翻数・符・役名の再計算（riichienv） | `mjai-py` + `pipeline/` | 必要 | 1〜2日 |
-| 🟡 | 日付単位 Parquet 分割への移行 | `pipeline/` + `lake/` | 不要 | 0.5日 |
+| 優先 | タスク | 対象 | mjai-py 変更 | 工数目安 | 状態 |
+|---|---|---|---|---|---|
+| P0 | `actions` テーブル追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日以内 | 🟡 ほぼ完了（重複排除未実装） |
+| P0 | `riichi_junme` 追加 | `mjai-py` 3ファイル + `pipeline/dagster_pipeline/` 2ファイル | **必要** | 2〜3時間 | ✅ 完了 |
+| P0 | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日〜1日 | 🔴 未着手 |
+| 🟡 | `to_records.py` 残存コード削除 | `mjai-py/src/mjai/export/to_records.py` | 不要 | 数分 | 未着手 |
+| 🟡 | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 不要 | 1時間 | 未着手 |
+| 🟡 | 翻数・符・役名の再計算（riichienv） | `mjai-py` + `pipeline/dagster_pipeline/` | 必要 | 1〜2日 | 未着手 |
+| 🟡 | 日付単位 Parquet 分割への移行 | `pipeline/dagster_pipeline/` + `lake/` | 不要 | 0.5日 | `actions` は対応済み・`kyoku` 要確認 |
 
 各タスクの変更ファイル一覧は `doc/pipeline.md`「Silver スキーマ拡張の実装スコープ」を参照。
 
@@ -61,69 +60,56 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 
 quarantine 0件（全件がJSON・Pydantic・`process_game()`の3段階を通過）。
 
-```bash
-cd mjai-py
-uv run python ../pipeline/bronze_to_silver.py \
-    --input ../2026-tenho-logs --output ../lake --source tenhou --year 2026
-```
-
 **実装時に発覚した制約**: `_write_parquet()` は read-concat-write 方式のため**同一パーティションへの並行実行でデータが消失する**（実際に130件消失する事故が発生）。詳細と復旧手順（`--repair`）は `doc/data-lake.md` の「Silver Parquet 書き込みの制約と注意点」を参照。
 
 ---
 
----
+## 🟡 P0-A: `actions` テーブル追加（ほぼ完了・2026-08-25 確認）
 
-## 🔴 P0-A: `actions` テーブル追加
+**実装場所**: `pipeline/dagster_pipeline/`（当初想定の `pipeline/` 直下ではなく Dagster アーキテクチャに変更済み）
 
-**mjai-py 変更: 不要。pipeline 変更のみ。工数: 半日以内。**
-
-`game_to_action_records()` は `pipeline/to_records.py` に実装済み。スキーマ定義と書き出しロジックを追加するだけで Silver に昇格できる。
-
-**変更ファイル:**
-
-| ファイル | 変更内容 |
+| 要件 | 状態 |
 |---|---|
-| `pipeline/silver_schema.py` | `ActionSchema` クラスを追加（`doc/silver_schema_review.md` §5 の `ActionSchema` 参照） |
-| `pipeline/bronze_to_silver.py` | `_process_file()` 戻り値を5要素タプルに拡張して `action_records` を追加。`run()` に `actions` パスへの `_write_parquet` 呼び出しを追加。`game_to_action_records` 呼び出し時に `source/game_date/year` を各行に付与 |
+| `ActionSchema`（46フィールド）| ✅ 実装済み |
+| `game_to_action_records()`（11アクションタイプ対応）| ✅ 実装済み |
+| `actions` Dagster `@asset`（`source/year/month/date` パーティションで書き込み） | ✅ 実装済み |
+| `source`, `game_date`, `year`, `month` を各行に付与 | ✅ 実装済み |
+| 重複排除キー `["game_id", "kyoku_seq", "event_seq"]` | ❌ **未実装** |
 
-**重複排除キー:** `["game_id", "kyoku_seq", "event_seq"]`
-
-**注意:** `game_to_action_records` は `events` と `game_id` の両方を受け取る。`_process_file()` の返り値型注釈も更新すること。
+**残件**: 重複排除キーの明示的な定義がない。現状はデイリーパーティション単位の上書き方式のため、同一日を再実行するとレコードが重複しうる。Dagster の冪等実行で運用上はカバーできるが、スキーマ上の定義として残っている。
 
 ---
 
-## 🔴 P0-B: `KyokuSchema` に `riichi_junme` 追加
+## ✅ 完了: P0-B `KyokuSchema` に `riichi_junme` 追加（2026-08-25 確認）
 
-**mjai-py 変更: 必要（3ファイル）。工数: 2〜3時間。**
+全6ファイルの変更が実装済み：
 
-`KyokuState.riichi_players`（`RiichiPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
-
-**変更ファイル:**
-
-| ファイル | 変更内容 |
+| ファイル | 状態 |
 |---|---|
-| `mjai-py/src/mjai/state/kyoku_state.py` | `RiichiPlayerInfo` データクラスに `junme: int` フィールド追加。`handle()` の `ReachAccepted` 処理（現 :56-63 行）で `junme=self.junme` を渡す |
-| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `riichi_junme: list[int] = field(default_factory=list)` 追加 |
-| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時（現 :75-94 行）に `riichi_junme=[rp.junme for rp in ks.riichi_players]` を追加 |
-| `pipeline/to_records.py` | `game_to_kyoku_records()` の `records.append()` に `"riichi_junme": list(kyoku.riichi_junme)` を追加 |
-| `pipeline/silver_schema.py` | `KyokuSchema` に `riichi_junme: pl.List(pl.Int64) = pa.Field(nullable=False)` 追加 |
-| `mjai-py/tests/` | `KyokuResult.riichi_junme` の値が正しいことを確認するテストを追加（リーチあり局で順目が正しく記録されることを検証） |
+| `mjai-py/src/mjai/state/kyoku_state.py` | ✅ `RiichiPlayerInfo.junme: int = 0`、`ReachAccepted` で `junme=self.junme` 渡し済み |
+| `mjai-py/src/mjai/processor/models.py` | ✅ `KyokuResult.riichi_junme: list[int]` 追加済み（L32） |
+| `mjai-py/src/mjai/processor/process_game.py` | ✅ `riichi_junme=[rp.junme for rp in ks.riichi_players]` 追加済み（L90） |
+| `pipeline/dagster_pipeline/to_records.py` | ✅ `"riichi_junme": list(kyoku.riichi_junme)` 追加済み（L56） |
+| `pipeline/dagster_pipeline/silver_schema.py` | ✅ `KyokuSchema.riichi_junme: pl.List(pl.Int64)` 追加済み（L42） |
+| `mjai-py/tests/processor/test_process_game.py` | ✅ `test_riichi_junme_recorded()` / `test_no_riichi_junme_when_no_riichi()` 追加済み（L254-268） |
 
 ---
 
 ## 🔴 P0-C: `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加
 
-**mjai-py 変更: 不要。pipeline 変更のみ。工数: 半日。**
+**mjai-py 変更: 不要。pipeline 変更のみ。工数: 半日〜1日（wait_core.py をゼロから実装）。**
 
-`game_to_hora_records()` はすでに `events` を受け取って `build_hora_contexts()` で局ごとに走査している。同じループで `GameState` を追跡すれば `hora` イベント時の手牌スナップショットが取れる。待ち形計算は `/tmp/wait_core.py`（テスト済み・8ケース通過）を pipeline に正式配置して呼ぶ。
+`game_to_hora_records()` はすでに `events` を受け取って `build_hora_contexts()` で局ごとに走査している。同じループで `GameState` を追跡すれば `hora` イベント時の手牌スナップショットが取れる。
+
+**注意**: 当初 `/tmp/wait_core.py`（テスト済み・8ケース通過）を移動する想定だったが、ファイルが消失しているため `wait_core.py` はゼロから実装する必要がある。
 
 **変更ファイル:**
 
 | ファイル | 変更内容 |
 |---|---|
-| `pipeline/wait_core.py`（新規） | `/tmp/wait_core.py` を `pipeline/` に移動。`is_winning_hand()`・`waits()`・`classify_wait()` を提供 |
-| `pipeline/to_records.py` | `game_to_hora_records()` に events 走査ループを追加（`build_hora_contexts` と並走させるか統合）。`hora` イベント時に `state.tehai_state.get()[actor]` から `hora_hand` を取得。`wait_core.waits()`/`classify_wait()` を呼んで `wait_tiles`/`wait_type` を追加 |
-| `pipeline/silver_schema.py` | `HoraSchema` に以下3フィールドを追加: `hora_hand: pl.List(pl.String)`（nullable=False）、`wait_tiles: pl.List(pl.String)`（nullable=False）、`wait_type: str`（nullable=True） |
+| `pipeline/dagster_pipeline/wait_core.py`（新規） | `is_winning_hand()`・`waits()`・`classify_wait()` を実装。待ち形: 両面・嵌張・辺張・単騎・シャンポン・七対子・国士無双を判定 |
+| `pipeline/dagster_pipeline/to_records.py` | `game_to_hora_records()` に events 走査ループを追加（`build_hora_contexts` と並走させるか統合）。`hora` イベント時に手牌スナップショットから `hora_hand` を取得。`wait_core.waits()`/`classify_wait()` を呼んで `wait_tiles`/`wait_type` を追加 |
+| `pipeline/dagster_pipeline/silver_schema.py` | `HoraSchema` に以下3フィールドを追加: `hora_hand: pl.List(pl.String)`（nullable=False）、`wait_tiles: pl.List(pl.String)`（nullable=False）、`wait_type: str`（nullable=True） |
 
 **注意:** `hora_hand` は副露数によって 14 枚未満になるケースがある（副露ごとに 3〜4 枚が hand 外）。`wait_core.waits()` は副露数を引数に取るため、`actor_fuuro_count` も同時に取得して渡すこと。
 
@@ -179,8 +165,8 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 2. `mjai/yaku/` を新設（136牌IDプール・条件フラグ導出・評価）
 3. `KyokuState._last_pai` を `kakan` でも更新（槍槓の和了牌特定）
 4. `tests/test_yaku.py` で実ログ500件の一致率 ≥99.9% を担保
-5. `to_records.py` に `outcome_hora_han` / `_fu` / `_yaku` / `_points` / **`_verified`** を追加
-6. `pipeline/` に和了粒度の `hora` テーブルを追加
+5. `pipeline/dagster_pipeline/to_records.py` に `outcome_hora_han` / `_fu` / `_yaku` / `_points` / **`_verified`** を追加
+6. `pipeline/dagster_pipeline/` に和了粒度の `hora` テーブルを追加
 
 **注意**: 4 が通るまで 5 に進まないこと。検証なしで役カラムを Silver に流すと、間違った翻数が「正しいデータ」として分析に混入する。`outcome_hora_verified` 列は必須（0.01%の不一致・0.07%の評価失敗を分析側で除外するため）。
 
@@ -190,14 +176,14 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 ## 🟡 ⑤ Pandera スキーマから DBML 自動生成
 
-**対象**: `pipeline/silver_schema.py` → `doc/schema.dbml`（新規）
+**対象**: `pipeline/dagster_pipeline/silver_schema.py` → `doc/schema.dbml`（新規）
 
-`silver_schema.py` の `DataFrameModel` サブクラスを inspect して DBML を出力するスクリプトを `pipeline/gen_dbml.py` として追加する。スキーマと doc の二重管理をなくすことが目的。
+`silver_schema.py` の `DataFrameModel` サブクラスを inspect して DBML を出力するスクリプトを `pipeline/dagster_pipeline/gen_dbml.py` として追加する。スキーマと doc の二重管理をなくすことが目的。
 
 生成した DBML は `dbdocs build doc/schema.dbml` で Swagger UI 風の Web ページとして公開できる（サーバー不要・CLI のみ）。
 
 **やること:**
-- `pipeline/gen_dbml.py` を新規作成（Pandera の `DataFrameModel` → DBML 変換）
+- `pipeline/dagster_pipeline/gen_dbml.py` を新規作成（Pandera の `DataFrameModel` → DBML 変換）
 - `doc/schema.dbml` を生成物として出力
 - 必要なら `dbdocs` の CLI セットアップ手順を `doc/operations.md` に追記
 
@@ -207,16 +193,16 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 **背景**: データアナリスト・Pythonエンジニアのレビューで指摘（2026-08-18）。
 
-**現状**: `silver/actions/source=tenhou/year=2026/` の年単位構成。`actions` は年間数百万〜数千万行規模になり得るため、Parquetファイルが肥大化する。
+**現状**: `actions` は P0-A 実装時に `year={y}/month={m}/{date}.parquet` のデイリーパーティション構成で対応済み。`kyoku` については現状の構成を要確認。
 
 **やること**:
 
-| テーブル | 変更前 | 変更後 |
-|---|---|---|
-| `actions` | `year=2026/part-0000.parquet` | `year=2026/month=01/part-0000.parquet` |
-| `kyoku` | `year=2026/part-0000.parquet` | `year=2026/month=01/part-0000.parquet` |
-| `games` | 変更なし（年間行数が少ない） | — |
-| `hora` | 変更なし（年間行数が少ない） | — |
+| テーブル | 変更前 | 変更後 | 状態 |
+|---|---|---|---|
+| `actions` | `year=2026/part-0000.parquet` | `year=2026/month=01/{date}.parquet` | ✅ 対応済み |
+| `kyoku` | `year=2026/part-0000.parquet` | `year=2026/month=01/part-0000.parquet` | 要確認・未対応の可能性あり |
+| `games` | 変更なし（年間行数が少ない） | — | — |
+| `hora` | 変更なし（年間行数が少ない） | — | — |
 
 **Dagster 対応**:
 - パーティションキーを `"2026-01"` 形式（`year-month`）に変更すると `year=` / `month=` 両方をひとつのキーで管理できる
@@ -230,10 +216,6 @@ df = pl.scan_parquet(
 )
 # .filter(pl.col("year") == 2026, pl.col("month") == 1) で述語プッシュダウンが効く
 ```
-
-**ファイル命名**: `part-{n:04d}.parquet` に統一（例: `part-0000.parquet`）。
-
-**タイミング**: 天鳳全期間（約250万対局）へ拡張する前。現状の規模（12,188対局）では不要だが、`actions` テーブル追加（P0-A）と同時に設計しておく。
 
 ---
 
@@ -285,4 +267,7 @@ riichi_info: pl.List(pl.Struct({"player_id": pl.Int64, "junme": pl.Int64}))
 - Silver の実スキーマは `data-lake.md`「Silver レイヤー」と `analysis-guide.md`「Silver の実スキーマ」の両方に実測ベースで記載済み（2026-08-05 更新）。設計段階で想定されていた `result_type` / `han` / `fu` / `yaku` / `winner` / `loser` / `hora_points` / `riichi_count` / `kyoku_idx` は**存在しない**（代替手段は両ドキュメントの対応表を参照）
 - **翻数・符・役名は Bronze の MJSON に直接は存在しない**（天鳳の `hora` イベントは `type` / `actor` / `target` / `deltas` / `ura_markers` の5キーのみ。2026年1月分7,213件で確認）。ただし houou 牌譜は `start_kyoku.tehais` に**4人全員の配牌が開示されている**ため（2,000ファイルで確認、マスク0件）、イベント列から**再計算できる**。RiichiEnv 使用で単一和了局の一致率99.99%。手順とスコープは `doc/yaku-recalculation.md` を参照
 - 一方 `ryukyoku` イベントは `type` / `deltas` の2キーのみで、**流局理由は復元不可能**（荒牌平局・九種九牌・四風連打は打牌列から判定可能だが、四家立直・三家和・四槓散了の区別はつかない）
-- `pipeline/silver_schema.py` の Pandera 検証は書き出し前に実行されるが、失敗時は警告のみでクラッシュしない
+- パイプラインは Dagster ベースに変更済み（`pipeline/dagster_pipeline/` 配下）。当初の `pipeline/bronze_to_silver.py` は廃止され、`assets.py` の `@asset` デコレータで `games` / `kyoku` / `actions` / `hora` の各テーブルを定義
+- **P0-B は実装済み、P0-A はほぼ実装済み（重複排除キーのみ残存）**（2026-08-25 確認）。次の P0 は P0-C（`hora_hand`/`wait_tiles`/`wait_type`）
+- `/tmp/wait_core.py`（P0-C で使用予定の待ち形計算モジュール）は消失。P0-C 実装時はゼロから書き起こし
+- `pipeline/dagster_pipeline/silver_schema.py` の Pandera 検証は書き出し前に実行されるが、失敗時は警告のみでクラッシュしない

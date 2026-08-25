@@ -1,0 +1,11 @@
+# Worktrunk project config for TsumoLake
+# Docs: https://worktrunk.dev/hook/
+
+# post-start: new worktree 作成後にバックグラウンドで実行
+# lake/ はデータ本体 (gitignored) なので primary worktree からコピー
+# .venv/ は uv sync で再生成
+# .claude/settings.local.json も gitignored なのでコピー（権限設定を引き継ぐ）
+[post-start]
+copy-lake = "rsync -a {{ primary_worktree_path }}/lake/ {{ worktree_path }}/lake/"
+copy-settings = "cp {{ primary_worktree_path }}/.claude/settings.local.json {{ worktree_path }}/.claude/settings.local.json"
+uv-sync = "uv sync"

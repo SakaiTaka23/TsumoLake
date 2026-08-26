@@ -2,7 +2,6 @@ import json
 import os
 import traceback
 from pathlib import Path
-from typing import Optional
 
 import polars as pl
 
@@ -15,24 +14,47 @@ from .to_records import game_to_action_records, game_to_hora_records, game_to_ky
 
 RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
 
+# 赤五正規化を適用するタイル列の明示リスト（非タイル String 列への誤適用を防ぐ）
+_TILE_COLS: frozenset[str] = frozenset(
+    {
+        "dora_markers",
+        "ura_dora_markers",
+        "ura_dora",
+        "hora_tile",
+        "pai",
+        "consumed",
+        "actor_tehai",
+        # game_to_dahai_records / game_to_kawa_records 用（将来アセット化時に備えて）
+        "tehai_before",
+        "tehai_after",
+        "tsumo_tile",
+        "tile",
+    }
+)
+
 
 def _normalize_df_tiles(df: pl.DataFrame) -> pl.DataFrame:
+    exprs = []
     for col in df.columns:
+        if col not in _TILE_COLS:
+            continue
         dtype = df[col].dtype
         if dtype == pl.String:
             expr = pl.col(col)
             for src, dst in RED_FIVE_MAP.items():
                 expr = expr.str.replace_all(src, dst, literal=True)
-            df = df.with_columns(expr.alias(col))
+            exprs.append(expr.alias(col))
         elif dtype == pl.List(pl.String):
             expr = pl.col(col).list.eval(
                 pl.element().replace(list(RED_FIVE_MAP.keys()), list(RED_FIVE_MAP.values()))
             )
-            df = df.with_columns(expr.alias(col))
+            exprs.append(expr.alias(col))
+    if exprs:
+        df = df.with_columns(exprs)
     return df
 
 
-def _room_id_from_id(game_id: str) -> Optional[str]:
+def _room_id_from_id(game_id: str) -> str | None:
     parts = game_id.split("-")
     return parts[1] if len(parts) >= 2 else None
 
@@ -95,7 +117,7 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
                 bad_lines.append(raw)
 
         if bad_lines:
-            qpath = quarantine_dir / f"{game_id}.jsonl"
+            qpath = quarantine_dir / f"{game_id}.bad-json.jsonl"
             qpath.parent.mkdir(parents=True, exist_ok=True)
             qpath.write_text("\n".join(bad_lines), encoding="utf-8")
             context.log.warning(
@@ -112,7 +134,7 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
             result = process_game(events)
         except Exception:
             failed += 1
-            qpath = quarantine_dir / f"{game_id}.jsonl"
+            qpath = quarantine_dir / f"{game_id}.parse-error.jsonl"
             qpath.parent.mkdir(parents=True, exist_ok=True)
             qpath.write_text("\n".join(raw_lines), encoding="utf-8")
             context.log.error(
@@ -231,7 +253,8 @@ def actions(context: AssetExecutionContext) -> pl.DataFrame:
     before = df_raw.height
     df_deduped = df_raw.unique(subset=["game_id", "kyoku_seq", "event_seq"])
     if df_deduped.height < before:
-        context.log.warning(f"actions: {before - df_deduped.height} 重複行を除去 ({before} → {df_deduped.height})")
+        removed = before - df_deduped.height
+        context.log.warning(f"actions: {removed} 重複行を除去 ({before} → {df_deduped.height})")
     df = ActionSchema.validate(df_deduped, lazy=True)
     context.log.info(f"actions: {df.height} 行")
     return df

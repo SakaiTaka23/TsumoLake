@@ -30,6 +30,25 @@ except ImportError:
     _wait_core_available = False
 
 
+_log = logging.getLogger(__name__)
+
+_ACTION_TYPES = frozenset(
+    {
+        "tsumo",
+        "dahai",
+        "chi",
+        "pon",
+        "daiminkan",
+        "ankan",
+        "kakan",
+        "reach",
+        "reach_accepted",
+        "hora",
+        "ryukyoku",
+    }
+)
+
+
 def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
     records = []
     for kyoku in result.kyoku_results:
@@ -52,8 +71,8 @@ def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
                 "honba": kyoku.honba,
                 "kyotaku": kyoku.kyotaku,
                 "oya": kyoku.oya,
-                "scores_before": list(kyoku.scores_before),
-                "scores_after": list(kyoku.scores_after),
+                "scores_before": scores_before,
+                "scores_after": scores_after,
                 "is_hora": len(kyoku.hora_list) > 0,
                 "is_ryukyoku": kyoku.is_ryukyoku,
                 "dora_markers": list(kyoku.dora_markers),
@@ -172,7 +191,12 @@ def game_to_hora_records(
                         actor_delta = hora.deltas[hora.actor]
                         outcome_hora_verified = verify_against_deltas(ctx, yaku_result, actor_delta)
                 except Exception:
-                    pass
+                    _log.warning(
+                        "evaluate_hora failed at kyoku_idx=%d hora_idx=%d",
+                        kyoku_idx,
+                        hora_idx,
+                        exc_info=True,
+                    )
 
             records.append(
                 {
@@ -213,7 +237,7 @@ def _count_dora_in_tiles(tiles: list[str], actual_doras: list[str]) -> int:
 
 
 def game_to_dahai_records(
-    result: GameResult, events: list[Event], game_id: str = ""
+    _result: GameResult, events: list[Event], game_id: str = ""
 ) -> list[dict[str, Any]]:
     """1打牌1行のレコードリストを返す。"""
     records: list[dict[str, Any]] = []
@@ -242,15 +266,8 @@ def game_to_dahai_records(
             kawa_state = state.kawa_state if state else None
 
             if ks is not None and kawa_state is not None:
-                outcome_deltas = [0, 0, 0, 0]
-                for hp in ks.hora_players:
-                    for i in range(4):
-                        outcome_deltas[i] += hp.deltas[i]
-
                 # 各打牌について outcome_tile_was_called / outcome_tile_called_by を解決
-                for buf_idx, (actor, discard_seq) in zip(
-                    range(len(row_buf)), _iter_dahai_buf_meta(row_buf)
-                ):
+                for buf_idx, (actor, discard_seq) in enumerate(_get_dahai_buf_meta(row_buf)):
                     naki_calls = kawa_state.get_naki_calls(actor)
                     called_by: int | None = None
                     was_called = False
@@ -345,20 +362,14 @@ def game_to_dahai_records(
     return records
 
 
-def _iter_dahai_buf_meta(
+def _get_dahai_buf_meta(
     row_buf: list[dict[str, Any]],
 ) -> list[tuple[int, int]]:
     return [(row["_actor"], row["_discard_seq"]) for row in row_buf]
 
 
 def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
-    types = []
-    for f in fuuros:
-        if isinstance(f, dict):
-            types.append(f.get("type", ""))
-        else:
-            types.append(f.type)
-    return types
+    return [f.type for f in fuuros]
 
 
 def game_to_action_records(
@@ -377,22 +388,6 @@ def game_to_action_records(
     if _yaku_available:
         hora_contexts = build_hora_contexts(events)
     hora_index_in_kyoku: int = 0
-
-    ACTION_TYPES = frozenset(
-        {
-            "tsumo",
-            "dahai",
-            "chi",
-            "pon",
-            "daiminkan",
-            "ankan",
-            "kakan",
-            "reach",
-            "reach_accepted",
-            "hora",
-            "ryukyoku",
-        }
-    )
 
     for event in events:
         if event.type == "start_game":
@@ -430,6 +425,9 @@ def game_to_action_records(
                 row["outcome_delta_actor"] = outcome_deltas[a] if a is not None else None
                 if row["action_type"] == "hora":
                     row["is_double_ron"] = is_double_ron_kyoku
+                    # ダブルロン局では delta が分割されるため検証不能: False に確定
+                    if is_double_ron_kyoku:
+                        row["outcome_hora_verified"] = False
 
             records.extend(kyoku_buf)
             state = None
@@ -444,7 +442,7 @@ def game_to_action_records(
         if event.type == "ryukyoku":
             ryukyoku_deltas = event.deltas
 
-        if event.type in ACTION_TYPES:
+        if event.type in _ACTION_TYPES:
             ks = state.kyoku_state
             ss = state.score_state
             ds = state.dora_state
@@ -501,7 +499,8 @@ def game_to_action_records(
             if event.type in ("chi", "pon", "daiminkan", "ankan", "kakan"):
                 consumed = list(getattr(event, "consumed", []))
 
-            is_double_ron = event.type == "hora" and len(ks.hora_players) > 0
+            # end_kyoku で is_double_ron_kyoku に基づいて正しい値に上書きされる
+            is_double_ron = False
 
             outcome_hora_han: int | None = None
             outcome_hora_fu: int | None = None
@@ -523,15 +522,21 @@ def game_to_action_records(
                         outcome_hora_fu = yaku_result.fu
                         outcome_hora_yaku = list(yaku_result.yaku)
                         outcome_hora_points = yaku_result.hora_points
-                        if not is_double_ron:
-                            hora_deltas = getattr(event, "deltas", None)
-                            if hora_deltas is not None and actor is not None:
-                                actor_delta = hora_deltas[actor]
-                                outcome_hora_verified = verify_against_deltas(
-                                    ctx, yaku_result, actor_delta
-                                )
+                        # ダブルロン時は end_kyoku で outcome_hora_verified を False に上書きする
+                        hora_deltas = getattr(event, "deltas", None)
+                        if hora_deltas is not None and actor is not None:
+                            actor_delta = hora_deltas[actor]
+                            outcome_hora_verified = verify_against_deltas(
+                                ctx, yaku_result, actor_delta
+                            )
                     except Exception:
-                        pass
+                        _log.warning(
+                            "evaluate_hora failed at game_id=%s kyoku_seq=%d hora_index=%d",
+                            game_id,
+                            kyoku_seq,
+                            hora_index_in_kyoku,
+                            exc_info=True,
+                        )
                 hora_index_in_kyoku += 1
 
             row: dict[str, Any] = {
@@ -586,7 +591,7 @@ def game_to_action_records(
 
 
 def game_to_kawa_records(
-    result: GameResult,
+    _result: GameResult,
     events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:
@@ -596,6 +601,7 @@ def game_to_kawa_records(
     kawa_bufs: list[list[dict[str, Any]]] = []
     discard_seqs: list[int] = []
     is_riichi_pending: list[bool] = []
+    event_seq = 0
 
     for event in events:
         if event.type == "start_game":
@@ -607,7 +613,7 @@ def game_to_kawa_records(
             kawa_bufs = [[] for _ in range(4)]
             discard_seqs = [0, 0, 0, 0]
             is_riichi_pending = [False, False, False, False]
-            event_seq = 0
+            event_seq = 0  # kyoku ごとにリセット
             continue
 
         if event.type == "end_kyoku":

@@ -71,7 +71,7 @@ class HoraSchema(pa.DataFrameModel):
     wait_type: str = pa.Field(nullable=True)
     outcome_hora_han: int = pa.Field(nullable=True)
     outcome_hora_fu: int = pa.Field(nullable=True)
-    outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=True)
+    outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=False)
     outcome_hora_points: int = pa.Field(nullable=True)
     outcome_hora_verified: bool = pa.Field(nullable=False)
 

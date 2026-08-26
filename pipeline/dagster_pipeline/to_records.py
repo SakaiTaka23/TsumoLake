@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from mjai.state.game_state import GameState
@@ -21,6 +22,12 @@ try:
     _yaku_available = True
 except ImportError:
     _yaku_available = False
+
+try:
+    from dagster_pipeline import wait_core as _wait_core
+    _wait_core_available = True
+except ImportError:
+    _wait_core_available = False
 
 
 def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
@@ -66,12 +73,66 @@ def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
     return records
 
 
+def _collect_hora_hand_snapshots(
+    events: list[Event],
+    result: GameResult,
+) -> list[list[tuple[list[str], int]]]:
+    snapshots: list[list[tuple[list[str], int]]] = []
+    kyoku_idx = -1
+    state: GameState | None = None
+    kyoku_snapshots: list[tuple[list[str], int]] = []
+    hora_idx = 0
+    for event in events:
+        if event.type == 'start_kyoku':
+            kyoku_idx += 1
+            state = GameState(event)
+            kyoku_snapshots = []
+            hora_idx = 0
+            continue
+        elif event.type == 'end_kyoku':
+            snapshots.append(kyoku_snapshots)
+            state = None
+        elif event.type == 'hora' and state is not None:
+            actor = event.actor
+            hand = state.tehai_state.get()[actor]
+            fuuro_count = len(hand.fuuros)
+            hora_tile: str | None = None
+            is_ron: bool = False
+            if kyoku_idx < len(result.kyoku_results):
+                kr = result.kyoku_results[kyoku_idx]
+                if hora_idx < len(kr.hora_list):
+                    hora_tile = kr.hora_list[hora_idx].hora_tile
+                    is_ron = kr.hora_list[hora_idx].is_ron
+            if hora_tile is not None:
+                if is_ron:
+                    hand_tiles = sort_hand(list(hand.tehai) + [hora_tile])
+                else:
+                    tsumo = hand.tsumo
+                    if tsumo is None:
+                        logging.warning(
+                            "tsumo is None for tsumo hora (kyoku=%d, hora_idx=%d); falling back to hora_tile",
+                            kyoku_idx, hora_idx,
+                        )
+                    hand_tiles = sort_hand(list(hand.tehai) + ([tsumo] if tsumo is not None else [hora_tile]))
+            else:
+                hand_tiles = sort_hand(list(hand.tehai))
+            kyoku_snapshots.append((hand_tiles, fuuro_count))
+            hora_idx += 1
+        if state is not None:
+            state.handle(event)
+    return snapshots
+
+
 def game_to_hora_records(
     result: GameResult, events: list[Event] | None = None
 ) -> list[dict[str, Any]]:
     contexts: list[list[Any]] = []
     if _yaku_available and events is not None:
         contexts = build_hora_contexts(events)
+
+    hora_snapshots: list[list[tuple[list[str], int]]] = []
+    if events is not None:
+        hora_snapshots = _collect_hora_hand_snapshots(events, result)
 
     records = []
     for kyoku_idx, kyoku in enumerate(result.kyoku_results):
@@ -86,6 +147,19 @@ def game_to_hora_records(
             outcome_hora_yaku: list[str] = []
             outcome_hora_points: int | None = None
             outcome_hora_verified: bool = False
+
+            hora_hand: list[str] = []
+            wait_tiles: list[str] = []
+            wait_type: str | None = None
+            if hora_snapshots and kyoku_idx < len(hora_snapshots):
+                kyoku_snaps = hora_snapshots[kyoku_idx]
+                if hora_idx < len(kyoku_snaps):
+                    snap_tiles, fuuro_count = kyoku_snaps[hora_idx]
+                    hora_hand = list(snap_tiles)
+                    if _wait_core_available and hora.hora_tile is not None:
+                        tenpai = _wait_core.remove_winning_tile(snap_tiles, hora.hora_tile)
+                        wait_tiles = _wait_core.waits(tenpai, fuuro_count)
+                        wait_type = _wait_core.classify_wait(tenpai, fuuro_count, hora.hora_tile)
 
             if _yaku_available and ctx is not None:
                 try:
@@ -116,6 +190,9 @@ def game_to_hora_records(
                     "outcome_hora_yaku": outcome_hora_yaku,
                     "outcome_hora_points": outcome_hora_points,
                     "outcome_hora_verified": outcome_hora_verified,
+                    "hora_hand": hora_hand,
+                    "wait_tiles": wait_tiles,
+                    "wait_type": wait_type,
                 }
             )
     return records

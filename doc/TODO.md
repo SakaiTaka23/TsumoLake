@@ -18,33 +18,51 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 
 ## 着手順（推奨）
 
-2026-08-17 のスキーマレビューを受けて P0 タスクを追加。依存関係を考えると以下の順が自然。
+2026-08-17 のスキーマレビューを受けて P0 タスクを追加。2026-08-28 時点で P0・①② は完了。以降は worktree 並行を活用したバッチ構成で進める。
 
 ```
 ✅ ⓪-A actions テーブル追加（完了・2026-08-25）
-✅ ⓪-B riichi_junme 追加（完了・2026-08-25 確認）
+✅ ⓪-B riichi_junme 追加（完了・2026-08-25）
+✅ ⓪-C hora_hand / wait_* 追加（完了・2026-08-26）
+✅ ① to_records.py の残存コード削除（完了・2026-08-26）
+✅ ② mjai-py に kakan テストを追加（完了・2026-08-28）
+
+━━━ Batch 1: 並行可能（ファイル衝突なし） ━━━
+  worktree/month-partition ──▶ ④ kyoku month= パーティション対応
+                                    （assets.py のみ）
+  worktree/riichienv-mjai  ──▶ ③-mjai: mjai/yaku/ 新設・KyokuState._last_pai・test_yaku.py
+                                    （mjai-py のみ・pipeline は触らない）
+        ↓ 両方マージ後
+
+━━━ Batch 2: 小タスクを片付け ━━━
+  ⑥ quarantine log（assets.py・数時間）→ すぐマージ
         ↓
-🔴 ⓪-C hora_hand / wait_* 追加（wait_core.py をゼロから実装が必要）
-        ↓  P0 完了後
-① to_records.py の残存コード削除
-        ↓  同じ mjai-py 内。②のテストが①のリファクタの安全網になる
-② mjai-py に kakan テストを追加
-        ↓  ①②の後。同じ mjai-py 内で最も価値が大きい追加
-③ 翻数・符・役名の再計算（riichienv 連携）
-        ↓  ここから先は pipeline/ 側。①〜③とは独立
-④ 日付単位のParquet分割への移行  （天鳳全期間へ拡張する前）
+
+━━━ Batch 3: 大物 ━━━
+  ③-pipeline: to_records.py・silver_schema.py・assets.py（hora asset）
+        ↓ マージ後
+
+━━━ Batch 4: スキーマ確定後 ━━━
+  ⑤ DBML 自動生成
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ⑦ riichi Struct 統合（pandera-polars の Struct 対応待ち）
+  ⑧ dedup 横展開（必要性が生じてから）
 ```
 
-| 優先 | タスク | 対象 | mjai-py 変更 | 工数目安 | 状態 |
-|---|---|---|---|---|---|
-| P0 | `actions` テーブル追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日以内 | ✅ 完了（2026-08-25） |
-| P0 | `riichi_junme` 追加 | `mjai-py` 3ファイル + `pipeline/dagster_pipeline/` 2ファイル | **必要** | 2〜3時間 | ✅ 完了 |
-| P0 | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/dagster_pipeline/` のみ | **不要** | 半日〜1日 | 🔴 未着手 |
-| 🟡 | `to_records.py` 残存コード削除 | `mjai-py/src/mjai/export/to_records.py` | 不要 | 数分 | 未着手 |
-| 🟡 | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 不要 | 1時間 | 未着手 |
-| 🟡 | 翻数・符・役名の再計算（riichienv） | `mjai-py` + `pipeline/dagster_pipeline/` | 必要 | 1〜2日 | 未着手 |
-| 🟡 | 日付単位 Parquet 分割への移行 | `pipeline/dagster_pipeline/` + `lake/` | 不要 | 0.5日 | `actions` は対応済み・`kyoku` 要確認 |
-| 🟡 | games/kyoku/hora への重複排除横展開の判断 | `pipeline/dagster_pipeline/` | 不要 | 数時間 | 未着手（後述） |
+| バッチ | タスク | 対象 | 工数目安 | 状態 |
+|---|---|---|---|---|
+| — | `actions` テーブル追加 | `pipeline/dagster_pipeline/` | 半日以内 | ✅ 完了（2026-08-25） |
+| — | `riichi_junme` 追加 | `mjai-py` + `pipeline/dagster_pipeline/` | 2〜3時間 | ✅ 完了 |
+| — | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/dagster_pipeline/` | 半日〜1日 | ✅ 完了（2026-08-26） |
+| — | `to_records.py` 残存コード削除 | `mjai-py/src/mjai/export/to_records.py` | 数分 | ✅ 完了（2026-08-26） |
+| — | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 1時間 | ✅ 完了（2026-08-28） |
+| **B1** | `kyoku` month= パーティション対応（④） | `assets.py` | 0.5日 | 未着手 |
+| **B1** | ③-mjai: `mjai/yaku/` 新設・テスト | `mjai-py/` | 半日〜1日 | 未着手 |
+| **B2** | quarantine log 記録（⑥） | `assets.py` | 数時間 | 未着手 |
+| **B3** | ③-pipeline: hora スキーマ・アセット追加 | `to_records.py` `silver_schema.py` `assets.py` | 半日 | 未着手（B1完了後） |
+| **B4** | DBML 自動生成（⑤） | `silver_schema.py` → `schema.dbml` | 数時間 | 未着手（B3完了後） |
+| 保留 | riichi Struct 統合（⑦） | `silver_schema.py` `to_records.py` | — | pandera-polars 対応待ち |
+| 保留 | dedup 横展開判断（⑧） | `silver_schema.py` `assets.py` | 数時間 | 必要性が生じてから |
 
 各タスクの変更ファイル一覧は `doc/pipeline.md`「Silver スキーマ拡張の実装スコープ」を参照。
 
@@ -102,7 +120,7 @@ quarantine 0件（全件がJSON・Pydantic・`process_game()`の3段階を通過
 
 ---
 
-## 🔴 P0-C: `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加
+## ✅ 完了: P0-C `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加（2026-08-26）
 
 **mjai-py 変更: 不要。pipeline 変更のみ。工数: 半日〜1日（wait_core.py をゼロから実装）。**
 
@@ -122,7 +140,7 @@ quarantine 0件（全件がJSON・Pydantic・`process_game()`の3段階を通過
 
 ---
 
-## 🟡 ① `to_records.py` の残存コード削除
+## ✅ 完了: ① `to_records.py` の残存コード削除（2026-08-26）
 
 **ファイル**: `mjai-py/src/mjai/export/to_records.py:225-232`
 
@@ -144,7 +162,7 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 ---
 
-## 🟡 ② `mjai-py` に kakan テストを追加
+## ✅ 完了: ② `mjai-py` に kakan テストを追加（2026-08-28）
 
 **ファイル**: `mjai-py/tests/test_state.py`（または新規 `tests/fixtures/`）
 
@@ -309,6 +327,5 @@ Config.unique = ["game_id", "bakaze", "kyoku", "honba", "actor"]
 - **翻数・符・役名は Bronze の MJSON に直接は存在しない**（天鳳の `hora` イベントは `type` / `actor` / `target` / `deltas` / `ura_markers` の5キーのみ。2026年1月分7,213件で確認）。ただし houou 牌譜は `start_kyoku.tehais` に**4人全員の配牌が開示されている**ため（2,000ファイルで確認、マスク0件）、イベント列から**再計算できる**。RiichiEnv 使用で単一和了局の一致率99.99%。手順とスコープは `doc/yaku-recalculation.md` を参照
 - 一方 `ryukyoku` イベントは `type` / `deltas` の2キーのみで、**流局理由は復元不可能**（荒牌平局・九種九牌・四風連打は打牌列から判定可能だが、四家立直・三家和・四槓散了の区別はつかない）
 - パイプラインは Dagster ベースに変更済み（`pipeline/dagster_pipeline/` 配下）。当初の `pipeline/bronze_to_silver.py` は廃止され、`assets.py` の `@asset` デコレータで `games` / `kyoku` / `actions` / `hora` の各テーブルを定義
-- **P0-A・P0-B は実装済み**（2026-08-25 確認）。次の P0 は P0-C（`hora_hand`/`wait_tiles`/`wait_type`）
-- `/tmp/wait_core.py`（P0-C で使用予定の待ち形計算モジュール）は消失。P0-C 実装時はゼロから書き起こし
+- **P0-A・P0-B・P0-C および ①② はすべて完了**（2026-08-28 時点）。残タスクは ③〜⑧
 - `pipeline/dagster_pipeline/silver_schema.py` の Pandera 検証は書き出し前に実行されるが、失敗時は警告のみでクラッシュしない

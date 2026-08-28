@@ -10,6 +10,7 @@ from mjai.types.events import (
     Hora,
     Kakan,
     Pon,
+    Reach,
     ReachAccepted,
     StartKyoku,
     Tsumo,
@@ -49,17 +50,22 @@ class KyokuState:
         self.junme = 0
         self.kan_count: int = 0
         self._is_double_riichi: list[bool] = [True, True, True, True]
+        self._pending_riichi_double: dict[PlayerID, bool] = {}
         self._last_pai: Tile = "1m"
         self._winds: list[str] = ["E", "S", "W", "N"]
 
     def handle(self, event: Event) -> None:
-        if isinstance(event, ReachAccepted):
+        if isinstance(event, Reach):
+            # Snapshot before the following dahai clears _is_double_riichi[actor]
+            self._pending_riichi_double[event.actor] = self._is_double_riichi[event.actor]
+
+        elif isinstance(event, ReachAccepted):
             self.kyotaku += 1
             self.riichi_players.append(
                 RiichiPlayerInfo(
                     player_id=event.actor,
                     is_ipatsu=True,
-                    is_double_riichi=self._is_double_riichi[event.actor],
+                    is_double_riichi=self._pending_riichi_double.pop(event.actor, False),
                     junme=self.junme,
                 )
             )

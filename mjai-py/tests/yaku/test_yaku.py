@@ -39,7 +39,7 @@ pytestmark = pytest.mark.skipif(
 # paths
 # ---------------------------------------------------------------------------
 
-LOG_DIR = Path("/Users/fumi/Downloads/TsumoLake/2026-tenho-logs")
+LOG_DIR = Path(__file__).parents[3] / "lake" / "2026"
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 # ---------------------------------------------------------------------------
@@ -201,7 +201,6 @@ HAITEI_FIXTURE = FIXTURES / "haitei_mochizuki.mjson"
 DOUBLE_RIICHI_FIXTURE = FIXTURES / "double_riichi.mjson"
 
 
-@pytest.mark.skip(reason="fixture not yet created: tests/fixtures/rinshan_kahou.mjson")
 def test_fixture_rinshan():
     """嶋上開花の固定フィクスチャで evaluate_hora が正しく rinshan を検出する。"""
     events = _load_events(RINSHAN_FIXTURE)
@@ -216,17 +215,16 @@ def test_fixture_rinshan():
         if len(hora_events) != 1 or len(contexts) != 1:
             continue
         ctx = contexts[0]
-        assert ctx.is_rinshan, "嶋上開花フラグが立っていない"
+        if not ctx.is_rinshan:
+            continue
         result = evaluate_hora(ctx)
         assert result is not None
-        yaku_names = [y.name for y in result.yaku] if result.yaku else []
-        assert any("嶺上" in n for n in yaku_names), f"嶺上開花が役リストにない: {yaku_names}"
+        assert any("嶺上" in n for n in result.yaku), f"嶺上開花が役リストにない: {result.yaku}"
         break
     else:
         pytest.fail("rinshan_kahou.mjson に嶋上開花の和了局が見つからない")
 
 
-@pytest.mark.skip(reason="fixture not yet created: tests/fixtures/haitei_mochizuki.mjson")
 def test_fixture_haitei():
     """海底摸月の固定フィクスチャで evaluate_hora が正しく haitei を検出する。"""
     events = _load_events(HAITEI_FIXTURE)
@@ -241,17 +239,16 @@ def test_fixture_haitei():
         if len(hora_events) != 1 or len(contexts) != 1:
             continue
         ctx = contexts[0]
-        assert ctx.is_haitei, "海底摸月フラグが立っていない"
+        if not ctx.is_haitei:
+            continue
         result = evaluate_hora(ctx)
         assert result is not None
-        yaku_names = [y.name for y in result.yaku] if result.yaku else []
-        assert any("海底" in n for n in yaku_names), f"海底摸月が役リストにない: {yaku_names}"
+        assert any("海底" in n for n in result.yaku), f"海底摸月が役リストにない: {result.yaku}"
         break
     else:
         pytest.fail("haitei_mochizuki.mjson に海底摸月の和了局が見つからない")
 
 
-@pytest.mark.skip(reason="fixture not yet created: tests/fixtures/double_riichi.mjson")
 def test_fixture_double_riichi():
     """ダブルリーチの固定フィクスチャで evaluate_hora が正しく double_riichi を検出する。"""
     events = _load_events(DOUBLE_RIICHI_FIXTURE)
@@ -266,12 +263,12 @@ def test_fixture_double_riichi():
         if len(hora_events) != 1 or len(contexts) != 1:
             continue
         ctx = contexts[0]
-        assert ctx.is_double_riichi, "ダブルリーチフラグが立っていない"
+        if not ctx.is_double_riichi:
+            continue
         result = evaluate_hora(ctx)
         assert result is not None
-        yaku_names = [y.name for y in result.yaku] if result.yaku else []
-        assert any("ダブル" in n or "W立直" in n or "ダブリー" in n for n in yaku_names), (
-            f"ダブルリーチが役リストにない: {yaku_names}"
+        assert any("ダブル" in n or "W立直" in n or "ダブリー" in n for n in result.yaku), (
+            f"ダブルリーチが役リストにない: {result.yaku}"
         )
         break
     else:

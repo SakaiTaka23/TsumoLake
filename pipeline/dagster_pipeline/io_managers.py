@@ -3,8 +3,6 @@ from pathlib import Path
 import polars as pl
 from dagster import ConfigurableIOManager, InputContext, OutputContext
 
-MONTHLY_TABLES = {"actions", "kyoku"}
-
 
 class ParquetIOManager(ConfigurableIOManager):
     """Hive パーティション Parquet を読み書きする IO Manager。
@@ -12,8 +10,9 @@ class ParquetIOManager(ConfigurableIOManager):
     アセット関数が `pl.DataFrame` を返すと、Hive パーティションディレクトリに
     `{partition_key}.parquet` として書き出す。
 
-    MONTHLY_TABLES（actions/kyoku）は year=/month=/ の2階層、
-    それ以外（games/hora）は year=/ のみ。
+    全テーブルで year=/month=/ の2階層パスを使用する。
+    - actions（daily）: source=tenhou/year=2026/month=01/2026-01-01.parquet
+    - games/kyoku/hora（monthly）: source=tenhou/year=2026/month=01/2026-01-01.parquet
 
     パーティションが確定している（Dagster が追跡済み）前提で動作するため、
     既存ファイルとの merge は行わず単純な上書きにする。同一パーティションの
@@ -25,16 +24,13 @@ class ParquetIOManager(ConfigurableIOManager):
     def _asset_path(self, context: OutputContext | InputContext) -> Path:
         parts = context.asset_key.path  # e.g. ["silver", "games"]
         table = "/".join(parts[1:])  # "games"
-        partition_key = context.partition_key  # "2026-01-01"
+        partition_key = context.partition_key  # "2026-01-01" or "2026-01"
 
-        date_str = partition_key.replace("-", "")  # "20260101"
+        date_str = partition_key.replace("-", "")  # "20260101" or "202601"
         year = date_str[:4]
         month = date_str[4:6]
 
-        if table in MONTHLY_TABLES:
-            part_path = f"source=tenhou/year={year}/month={month}"
-        else:
-            part_path = f"source=tenhou/year={year}"
+        part_path = f"source=tenhou/year={year}/month={month}"
         return Path(self.lake_root) / "silver" / table / part_path / f"{partition_key}.parquet"
 
     def handle_output(self, context: OutputContext, obj: pl.DataFrame) -> None:

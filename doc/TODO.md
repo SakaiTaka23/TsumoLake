@@ -28,8 +28,7 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 ✅ ② mjai-py に kakan テストを追加（完了・2026-08-28）
 
 ━━━ Batch 1: 並行可能（ファイル衝突なし） ━━━
-  worktree/month-partition ──▶ ④ kyoku month= パーティション対応
-                                    （assets.py のみ）
+✅ ④ games/kyoku/hora monthly パーティション化（完了・2026-08-28）
   worktree/riichienv-mjai  ──▶ ③-mjai: mjai/yaku/ 新設・KyokuState._last_pai・test_yaku.py
                                     （mjai-py のみ・pipeline は触らない）
         ↓ 両方マージ後
@@ -56,7 +55,7 @@ PoCからの移行として、以下の順でレビュー・コミットする�
 | — | `hora_hand`/`wait_tiles`/`wait_type` 追加 | `pipeline/dagster_pipeline/` | 半日〜1日 | ✅ 完了（2026-08-26） |
 | — | `to_records.py` 残存コード削除 | `mjai-py/src/mjai/export/to_records.py` | 数分 | ✅ 完了（2026-08-26） |
 | — | `mjai-py` kakan テスト追加 | `mjai-py/tests/` | 1時間 | ✅ 完了（2026-08-28） |
-| **B1** | `kyoku` month= パーティション対応（④） | `assets.py` | 0.5日 | 未着手 |
+| **B1** | `games/kyoku/hora` monthly 化（④） | `assets.py` `io_managers.py` `partitions.py` | 0.5日 | ✅ 完了（2026-08-28） |
 | **B1** | ③-mjai: `mjai/yaku/` 新設・テスト | `mjai-py/` | 半日〜1日 | 未着手 |
 | **B2** | quarantine log 記録（⑥） | `assets.py` | 数時間 | 未着手 |
 | **B3** | ③-pipeline: hora スキーマ・アセット追加 | `to_records.py` `silver_schema.py` `assets.py` | 半日 | 未着手（B1完了後） |
@@ -199,24 +198,31 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 ---
 
-## 🟡 ④ actions/kyoku に `month=` Hive パーティションを追加
+## ✅ 完了: ④ games/kyoku/hora monthly パーティション化（2026-08-28）
 
-**背景**: データアナリスト・Pythonエンジニアのレビューで指摘（2026-08-18）。
+**変更スコープ**: games/kyoku/hora 全テーブルを `MonthlyPartitionsDefinition` に移行。`actions` は引き続き `DailyPartitionsDefinition` を維持。
 
-**現状**: `actions` は P0-A 実装時に `year={y}/month={m}/{date}.parquet` のデイリーパーティション構成で対応済み。`kyoku` については現状の構成を要確認。
+**設計経緯**: opencode/codex のレビューにより、全テーブルを daily 統一するより**データ量に応じた粒度の個別最適化**が推奨されることが判明。games/kyoku/hora（月 1.2万〜13万行）は monthly、actions（月数百万行）は daily が適切。
 
-**やること**:
+**注意（Dagster の partition key 形式）**: `MonthlyPartitionsDefinition(start_date="2026-01-01")` のキーは `"2026-01"` ではなく `"2026-01-01"` 形式（月初日）。月内ループには `context.partition_key[:7].split("-")` で year/month を取り出す。
 
-| テーブル | 変更前 | 変更後 | 状態 |
-|---|---|---|---|
-| `actions` | `year=2026/part-0000.parquet` | `year=2026/month=01/{date}.parquet` | ✅ 対応済み |
-| `kyoku` | `year=2026/part-0000.parquet` | `year=2026/month=01/part-0000.parquet` | 要確認・未対応の可能性あり |
-| `games` | 変更なし（年間行数が少ない） | — | — |
-| `hora` | 変更なし（年間行数が少ない） | — | — |
+**変更ファイル**（3ファイル + テスト）:
 
-**Dagster 対応**:
-- パーティションキーを `"2026-01"` 形式（`year-month`）に変更すると `year=` / `month=` 両方をひとつのキーで管理できる
-- `MonthlyPartitionsDefinition` が使える
+| ファイル | 変更内容 |
+|---|---|
+| `pipeline/dagster_pipeline/partitions.py` | `MonthlyPartitionsDefinition` を追加。`daily_partitions` は actions 用に残す |
+| `pipeline/dagster_pipeline/io_managers.py` | `MONTHLY_TABLES` 廃止。全テーブルで `source=tenhou/year=YYYY/month=MM/` の Hive 構造に統一 |
+| `pipeline/dagster_pipeline/assets.py` | games/kyoku/hora を `monthly_partitions` に変更。月キーから全日ループして Bronze を読む実装 |
+| `pipeline/tests/test_io_managers.py`（新規） | `_asset_path` の5ケースを検証。142テスト全パス |
+
+**パーティション構成（変更後）**:
+
+| テーブル | パーティション定義 | パス |
+|---|---|---|
+| `actions` | `DailyPartitionsDefinition`（維持） | `source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet` |
+| `games` | `MonthlyPartitionsDefinition`（新） | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` |
+| `kyoku` | `MonthlyPartitionsDefinition`（新） | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` |
+| `hora` | `MonthlyPartitionsDefinition`（新） | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` |
 
 **Polars 読み込み（`hive_partitioning=True` 必須）**:
 ```python

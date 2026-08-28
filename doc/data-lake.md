@@ -103,12 +103,15 @@ lake/
 │               └── {game_id}.mjson
 │
 ├── silver/                           # Silver: 正規化Parquet（分析の主起点）
-│   ├── games/                        # ✓ 対局粒度
-│   │   └── source=tenhou/year=YYYY/data.parquet
-│   ├── kyoku/                        # ✓ 局粒度
-│   │   └── source=tenhou/year=YYYY/data.parquet
-│   └── events/                       # △ イベント粒度（大容量注意・必要時のみ生成）
-│       └── source=tenhou/year=YYYY/data.parquet
+│   ├── games/                        # ✓ 対局粒度（monthly）
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet
+│   ├── kyoku/                        # ✓ 局粒度（monthly）
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet
+│   ├── hora/                         # ✓ 和了粒度（monthly）
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet
+│   ├── actions/                      # ✓ 行動粒度（daily）
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet
+│   └── events/                       # △ イベント粒度（廃止・actions に統合）
 │
 ├── cache/                            # △ 計算コスト高い派生値のキャッシュ（任意）
 │   └── shanten/year=YYYY/data.parquet
@@ -186,6 +189,28 @@ def open_mjson(path):
 ## Silver レイヤー
 
 **目的**: Bronzeを分析しやすいParquetに変換。タイル表記を統一する。mjai-tsによる計算値は含まない。
+
+### Silver のパーティション構造
+
+Silver は全テーブル共通で Hive パーティション `source=tenhou/year=YYYY/month=MM/` を採用する。`year=` / `month=` をディレクトリ階層で持つことで、Polars の `hive_partitioning=True` で述語プッシュダウンが効く。テーブル間の差はファイル粒度（daily / monthly）のみ。
+
+| テーブル | パーティション定義 | ファイルパス | 粒度 |
+|---|---|---|---|
+| `actions` | `DailyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet` | daily |
+| `games` | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet` | monthly |
+| `kyoku` | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet` | monthly |
+| `hora` | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet` | monthly |
+
+`actions` だけ daily なのは行動粒度の行数が大きく（約5M行/年）、月単位ファイルにすると1ファイルが重くなりすぎるため。games/kyoku/hora は月単位でも十分に軽い。
+
+```python
+import polars as pl
+
+df = pl.scan_parquet(
+    "lake/silver/kyoku/**/*.parquet",
+    hive_partitioning=True,
+).filter(pl.col("year") == 2026, pl.col("month") == 1)
+```
 
 ### タイル正規化（Bronze→Silver変換時に必須）
 
@@ -273,7 +298,7 @@ def normalize_tile(pai: str | None) -> str | None:
 
 ### `actions/` テーブル — 行動粒度（未実装・P0）
 
-パス: `lake/silver/actions/source=<source>/year=<year>/data.parquet`
+パス: `lake/silver/actions/source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet`（daily）
 
 重複排除キー: `(game_id, bakaze, kyoku, honba, event_seq)`
 
@@ -374,7 +399,7 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 
 ### `hora/` テーブル — 和了粒度（パイプライン未実装、ライブラリ側は完了）
 
-パス: `lake/silver/hora/source=<source>/year=<year>/data.parquet`
+パス: `lake/silver/hora/source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet`（monthly）
 
 重複排除キー: `(game_id, bakaze, kyoku, honba, actor)`
 

@@ -1,3 +1,4 @@
+import calendar
 import json
 import os
 import traceback
@@ -8,7 +9,7 @@ import polars as pl
 # dagster を pandera より先にインポートしないと AssetExecutionContext の型チェックが壊れる
 from dagster import AssetExecutionContext, asset
 
-from .partitions import daily_partitions
+from .partitions import daily_partitions, monthly_partitions
 from .silver_schema import ActionSchema, GamesSchema, HoraSchema, KyokuSchema
 from .to_records import game_to_action_records, game_to_hora_records, game_to_kyoku_records
 
@@ -151,29 +152,32 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
 
 
 @asset(
-    partitions_def=daily_partitions,
+    partitions_def=monthly_partitions,
     key_prefix="silver",
     io_manager_key="parquet_io_manager",
     group_name="silver",
 )
 def games(context: AssetExecutionContext) -> pl.DataFrame:
-    date_str = context.partition_key.replace("-", "")
+    year_str, month_str = context.partition_key[:7].split("-")
+    _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
-    for game_id, game_date, year, _month, result, _ in _load_bronze_files(date_str, context):
-        rows.append(
-            {
-                "game_id": game_id,
-                "source": "tenhou",
-                "game_date": game_date,
-                "year": year,
-                "player_names": list(result.names),
-                "final_scores": list(result.final_scores),
-                "final_ranks": list(result.final_rank),
-                "num_kyoku": len(result.kyoku_results),
-                "room_id": _room_id_from_id(game_id),
-                "aka_flag": result.aka_flag,
-            }
-        )
+    for day in range(1, last_day + 1):
+        date_str = f"{year_str}{month_str}{day:02d}"
+        for game_id, game_date, year, _month, result, _ in _load_bronze_files(date_str, context):
+            rows.append(
+                {
+                    "game_id": game_id,
+                    "source": "tenhou",
+                    "game_date": game_date,
+                    "year": year,
+                    "player_names": list(result.names),
+                    "final_scores": list(result.final_scores),
+                    "final_ranks": list(result.final_rank),
+                    "num_kyoku": len(result.kyoku_results),
+                    "room_id": _room_id_from_id(game_id),
+                    "aka_flag": result.aka_flag,
+                }
+            )
     if not rows:
         return pl.DataFrame()
     df = GamesSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)
@@ -182,23 +186,26 @@ def games(context: AssetExecutionContext) -> pl.DataFrame:
 
 
 @asset(
-    partitions_def=daily_partitions,
+    partitions_def=monthly_partitions,
     key_prefix="silver",
     io_manager_key="parquet_io_manager",
     group_name="silver",
 )
 def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
-    date_str = context.partition_key.replace("-", "")
+    year_str, month_str = context.partition_key[:7].split("-")
+    _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
-    for game_id, game_date, year, month, result, _ in _load_bronze_files(date_str, context):
-        recs = game_to_kyoku_records(result)
-        for rec in recs:
-            rec["game_id"] = game_id
-            rec["source"] = "tenhou"
-            rec["game_date"] = game_date
-            rec["year"] = year
-            rec["month"] = month
-        rows.extend(recs)
+    for day in range(1, last_day + 1):
+        date_str = f"{year_str}{month_str}{day:02d}"
+        for game_id, game_date, year, month, result, _ in _load_bronze_files(date_str, context):
+            recs = game_to_kyoku_records(result)
+            for rec in recs:
+                rec["game_id"] = game_id
+                rec["source"] = "tenhou"
+                rec["game_date"] = game_date
+                rec["year"] = year
+                rec["month"] = month
+            rows.extend(recs)
     if not rows:
         return pl.DataFrame()
     df = KyokuSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)
@@ -207,22 +214,27 @@ def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
 
 
 @asset(
-    partitions_def=daily_partitions,
+    partitions_def=monthly_partitions,
     key_prefix="silver",
     io_manager_key="parquet_io_manager",
     group_name="silver",
 )
 def hora(context: AssetExecutionContext) -> pl.DataFrame:
-    date_str = context.partition_key.replace("-", "")
+    year_str, month_str = context.partition_key[:7].split("-")
+    _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
-    for game_id, game_date, year, _month, result, events in _load_bronze_files(date_str, context):
-        recs = game_to_hora_records(result, events)
-        for rec in recs:
-            rec["game_id"] = game_id
-            rec["source"] = "tenhou"
-            rec["game_date"] = game_date
-            rec["year"] = year
-        rows.extend(recs)
+    for day in range(1, last_day + 1):
+        date_str = f"{year_str}{month_str}{day:02d}"
+        for game_id, game_date, year, _month, result, events in _load_bronze_files(
+            date_str, context
+        ):
+            recs = game_to_hora_records(result, events)
+            for rec in recs:
+                rec["game_id"] = game_id
+                rec["source"] = "tenhou"
+                rec["game_date"] = game_date
+                rec["year"] = year
+            rows.extend(recs)
     if not rows:
         return pl.DataFrame()
     df = HoraSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)

@@ -6,6 +6,7 @@ from mjai.state.dora_state import DoraState
 from mjai.state.kawa_state import KawaState
 from mjai.state.kyoku_state import KyokuState
 from mjai.state.score_state import ScoreState
+from mjai.state.tehai_state import TehaiState
 from mjai.types.events import (
     Chi,
     Dahai,
@@ -13,12 +14,14 @@ from mjai.types.events import (
     Dora,
     Hora,
     InitTehai,
+    Kakan,
     Pon,
     Reach,
     ReachAccepted,
     StartKyoku,
     Tsumo,
 )
+from mjai.types.internal import KakanFuuro
 from mjai.types.tiles import Tile
 
 # ---------------------------------------------------------------------------
@@ -293,6 +296,47 @@ class TestKyokuState:
         ks.handle(_reach_accepted(actor=2))
         assert ks.riichi_players[1].junme == 5
 
+    def test_kakan_increments_kan_count(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        assert ks.kan_count == 1
+
+    def test_kakan_clears_ipatsu_on_riichi_player(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(_reach_accepted(actor=0))
+        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        assert ks.riichi_players[0].is_ipatsu is False
+
+    def test_kakan_sets_last_pai_for_chankan(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        assert ks._last_pai == "E"
+
+    def test_kakan_sets_is_chankan_rinshan(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        assert ks.is_chankan_rinshan is True
+
+    def test_dahai_clears_is_chankan_rinshan(self):
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        ks.handle(_dahai(actor=1, pai="1m"))
+        assert ks.is_chankan_rinshan is False
+
+    def test_tsumo_does_not_clear_is_chankan_rinshan(self):
+        # rinshan tsumo (after kakan) must keep is_chankan_rinshan True;
+        # only a subsequent dahai should clear it
+        start = _make_start_kyoku()
+        ks = KyokuState(start)
+        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        ks.handle(_tsumo(actor=1, pai="1s"))
+        assert ks.is_chankan_rinshan is True
+
 
 # ---------------------------------------------------------------------------
 # DoraState
@@ -412,3 +456,83 @@ class TestKawaState:
         kawas = ks.get_kawas()
         # first dahai after reach -> index 0
         assert kawas[0].riichi_index == 0
+
+
+# ---------------------------------------------------------------------------
+# TehaiState
+# ---------------------------------------------------------------------------
+
+_TEHAIS_WITH_E_PAIRS = cast(
+    tuple[InitTehai, InitTehai, InitTehai, InitTehai],
+    (
+        _HAND13,
+        ("E", "E", "S", "W", "N", "P", "F", "1m", "2m", "3m", "4m", "5m", "6m"),
+        _HAND13,
+        _HAND13,
+    ),
+)
+
+
+def _make_start_kyoku_pon_kakan() -> StartKyoku:
+    return StartKyoku(
+        type="start_kyoku",
+        bakaze="E",
+        doraMarker="1m",
+        kyoku=1,
+        honba=0,
+        kyotaku=0,
+        oya=0,
+        scores=(25000, 25000, 25000, 25000),
+        tehais=_TEHAIS_WITH_E_PAIRS,
+    )
+
+
+class TestTehaiState:
+    def _make_tehai_state_after_kakan(self) -> TehaiState:
+        start = _make_start_kyoku_pon_kakan()
+        ts = TehaiState(start)
+        ts.handle(Tsumo(type="tsumo", actor=0, pai="E"))
+        ts.handle(Dahai(type="dahai", actor=0, pai="E", tsumogiri=True))
+        ts.handle(Pon(type="pon", actor=1, target=0, pai="E", consumed=("E", "E")))
+        ts.handle(Dahai(type="dahai", actor=1, pai="6m", tsumogiri=False))
+        ts.handle(Tsumo(type="tsumo", actor=1, pai="E"))
+        ts.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        return ts
+
+    def test_kakan_removes_pai_from_tehai(self):
+        ts = self._make_tehai_state_after_kakan()
+        hand = ts.get()[1]
+        assert "E" not in hand.tehai
+        assert hand.tsumo is None
+
+    def test_kakan_replaces_pon_fuuro_with_kakan_fuuro(self):
+        ts = self._make_tehai_state_after_kakan()
+        fuuro = ts.get()[1].fuuros[0]
+        assert isinstance(fuuro, KakanFuuro)
+        assert fuuro.actor == 1
+        assert fuuro.pai == "E"
+        assert fuuro.consumed == ("E", "E", "E")
+        assert fuuro.pon_target == 0
+        assert fuuro.pon_pai == "E"
+        assert fuuro.pon_consumed == ("E", "E")
+
+    def test_kakan_fallback_no_prior_pon(self):
+        # Defensive / known-defect path: kakan without a prior Pon fuuro
+        # (e.g. partial replay or corrupt stream). TehaiState stores the raw
+        # Kakan event in fuuros instead of a KakanFuuro.
+        #
+        # KNOWN DEFECT: without the Pon step, the 2 consumed tiles are never
+        # removed from tehai. The handler only removes event.pai (1 tile),
+        # leaving tehai.count("E") == 2 while consumed claims 3 tiles.
+        # This is a partial-replay edge case; valid MJAI always has pon→kakan.
+        start = _make_start_kyoku_pon_kakan()
+        ts = TehaiState(start)
+        ts.handle(Tsumo(type="tsumo", actor=1, pai="E"))
+        ts.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
+        hand = ts.get()[1]
+        fuuro = hand.fuuros[0]
+        assert fuuro.type == "kakan"
+        assert not isinstance(fuuro, KakanFuuro)
+        assert hand.tsumo is None
+        # consumed tiles were not removed (known defect): 2 E's remain in tehai
+        assert hand.tehai.count("E") == 2

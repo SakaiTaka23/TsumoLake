@@ -266,3 +266,79 @@ def test_no_riichi_junme_when_no_riichi():
     result = process_game(events)
     kr = result.kyoku_results[0]
     assert kr.riichi_junme == []
+
+
+# --- kakan (加槓): actor1 pons E from actor0, then kakans ---
+
+_HAND_KAKAN_1 = '["E","E","S","W","N","P","F","1m","2m","3m","4m","5m","6m"]'
+_HAND_KAKAN_2 = '["1s","2s","3s","4s","5s","6s","7s","8s","9s","1p","2p","3p","4p"]'
+_HANDS_KAKAN = f"[{_HAND13},{_HAND_KAKAN_1},{_HAND_KAKAN_2},{_HAND13}]"
+
+KAKAN_GAME = f"""\
+{{"type":"start_game","names":["p0","p1","p2","p3"],"kyokuFirst":0,"akaFlag":true}}
+{{"type":"start_kyoku","bakaze":"E","doraMarker":"1m","kyoku":1,"honba":0,"kyotaku":0,"oya":0,"scores":[25000,25000,25000,25000],"tehais":{_HANDS_KAKAN}}}
+{{"type":"tsumo","actor":0,"pai":"E"}}
+{{"type":"dahai","actor":0,"pai":"E","tsumogiri":true}}
+{{"type":"pon","actor":1,"target":0,"pai":"E","consumed":["E","E"]}}
+{{"type":"dahai","actor":1,"pai":"6m","tsumogiri":false}}
+{{"type":"tsumo","actor":2,"pai":"9p"}}
+{{"type":"dahai","actor":2,"pai":"9p","tsumogiri":true}}
+{{"type":"tsumo","actor":3,"pai":"9p"}}
+{{"type":"dahai","actor":3,"pai":"9p","tsumogiri":true}}
+{{"type":"tsumo","actor":0,"pai":"9p"}}
+{{"type":"dahai","actor":0,"pai":"9p","tsumogiri":true}}
+{{"type":"tsumo","actor":1,"pai":"E"}}
+{{"type":"kakan","actor":1,"pai":"E","consumed":["E","E","E"]}}
+{{"type":"tsumo","actor":1,"pai":"1s"}}
+{{"type":"hora","actor":1,"target":1,"deltas":[-3000,9000,-3000,-3000],"uraMarkers":[]}}
+{{"type":"end_kyoku"}}
+{{"type":"end_game"}}
+"""
+
+
+def test_kakan_num_kans_is_one():
+    events = parse_mjson_lines(KAKAN_GAME)
+    result = process_game(events)
+    kr = result.kyoku_results[0]
+    assert kr.num_kans == 1
+
+
+def test_kakan_hora_tile_is_rinshan_draw():
+    # _last_pai should be '1s' (the rinshan tsumo), not 'E' (the kakan pai)
+    events = parse_mjson_lines(KAKAN_GAME)
+    result = process_game(events)
+    kr = result.kyoku_results[0]
+    assert kr.hora_list[0].hora_tile == "1s"
+
+
+# chankan ron: kakan immediately followed by hora (no rinshan tsumo)
+CHANKAN_RON = f"""\
+{{"type":"start_game","names":["p0","p1","p2","p3"],"kyokuFirst":0,"akaFlag":true}}
+{{"type":"start_kyoku","bakaze":"E","doraMarker":"1m","kyoku":1,"honba":0,"kyotaku":0,"oya":0,"scores":[25000,25000,25000,25000],"tehais":{_HANDS_KAKAN}}}
+{{"type":"tsumo","actor":0,"pai":"E"}}
+{{"type":"dahai","actor":0,"pai":"E","tsumogiri":true}}
+{{"type":"pon","actor":1,"target":0,"pai":"E","consumed":["E","E"]}}
+{{"type":"dahai","actor":1,"pai":"6m","tsumogiri":false}}
+{{"type":"tsumo","actor":2,"pai":"9p"}}
+{{"type":"dahai","actor":2,"pai":"9p","tsumogiri":true}}
+{{"type":"tsumo","actor":3,"pai":"9p"}}
+{{"type":"dahai","actor":3,"pai":"9p","tsumogiri":true}}
+{{"type":"tsumo","actor":0,"pai":"9p"}}
+{{"type":"dahai","actor":0,"pai":"9p","tsumogiri":true}}
+{{"type":"tsumo","actor":1,"pai":"E"}}
+{{"type":"kakan","actor":1,"pai":"E","consumed":["E","E","E"]}}
+{{"type":"hora","actor":2,"target":1,"deltas":[0,-8000,8000,0],"uraMarkers":[]}}
+{{"type":"end_kyoku"}}
+{{"type":"end_game"}}
+"""
+
+
+def test_chankan_ron_hora_tile_is_kakan_pai():
+    # chankan ron: _last_pai must be the kakan pai "E" (no tsumo between kakan and hora)
+    events = parse_mjson_lines(CHANKAN_RON)
+    result = process_game(events)
+    kr = result.kyoku_results[0]
+    assert len(kr.hora_list) == 1
+    assert kr.hora_list[0].hora_tile == "E"
+    assert kr.hora_list[0].actor == 2
+    assert kr.hora_list[0].is_ron is True

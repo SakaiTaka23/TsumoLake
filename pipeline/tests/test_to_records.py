@@ -2,13 +2,15 @@
 
 from pathlib import Path
 
-from dagster_pipeline.to_records import game_to_dahai_records, game_to_kyoku_records
+from dagster_pipeline.to_records import game_to_action_records, game_to_dahai_records, game_to_kyoku_records
 from mjai import parse_mjson_lines, process_game
 from mjai.types.events import (
     Dahai,
     EndGame,
     EndKyoku,
     Hora,
+    Kakan,
+    Pon,
     Reach,
     ReachAccepted,
     Ryukyoku,
@@ -82,6 +84,112 @@ def _ek() -> EndKyoku:
 
 def _eg() -> EndGame:
     return EndGame(type="end_game")
+
+
+def _pon(actor: int, target: int, pai: str, consumed: tuple) -> Pon:
+    return Pon(type="pon", actor=actor, target=target, pai=pai, consumed=consumed)
+
+
+def _kakan(actor: int, pai: str, consumed: tuple) -> Kakan:
+    return Kakan(type="kakan", actor=actor, pai=pai, consumed=consumed)
+
+
+_HAND1_WITH_E = ("E", "E", "S", "W", "N", "P", "F", "1m", "2m", "3m", "4m", "5m", "6m")
+
+
+def _make_pon_kakan_events():
+    sk = StartKyoku(
+        type="start_kyoku",
+        bakaze="E",
+        doraMarker="1m",
+        kyoku=1,
+        honba=0,
+        kyotaku=0,
+        oya=0,
+        scores=(25000, 25000, 25000, 25000),
+        tehais=(_HAND13, _HAND1_WITH_E, _HAND13, _HAND13),
+    )
+    return [
+        _sg(),
+        sk,
+        _tsumo(0, "E"),
+        _dahai(0, "E", tsumogiri=True),
+        _pon(1, 0, "E", ("E", "E")),
+        _dahai(1, "6m"),
+        _tsumo(2, "9p"),
+        _dahai(2, "9p", True),
+        _tsumo(3, "9p"),
+        _dahai(3, "9p", True),
+        _tsumo(0, "9p"),
+        _dahai(0, "9p", True),
+        _tsumo(1, "E"),
+        _kakan(1, "E", ("E", "E", "E")),
+        _tsumo(1, "1s"),
+        _hora(1, 1, (-3000, 9000, -3000, -3000)),
+        _ek(),
+        _eg(),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# game_to_action_records — pon→kakan
+# ---------------------------------------------------------------------------
+
+
+class TestKakanActionRecords:
+    def test_kakan_fuuro_type_is_kakan_in_action_records(self):
+        # Snapshot order: actor_fuuro_types is captured BEFORE state.handle(event),
+        # so the kakan record itself carries ['pon'] (pre-upgrade).
+        # The hora record (post-upgrade) must carry ['kakan'].
+        events = _make_pon_kakan_events()
+        result = process_game(events)
+        records = game_to_action_records(result, events)
+        kakan_records = [
+            r for r in records if r.get("action_type") == "kakan" and r.get("actor") == 1
+        ]
+        assert len(kakan_records) == 1
+        assert kakan_records[0].get("actor_fuuro_types") == ["pon"], (
+            "kakan record itself must show pre-upgrade ['pon'] fuuro"
+        )
+        hora_records = [r for r in records if r.get("action_type") == "hora"]
+        assert len(hora_records) == 1
+        assert "kakan" in hora_records[0].get("actor_fuuro_types", []), (
+            "hora record must reflect post-upgrade ['kakan'] fuuro for actor 1"
+        )
+
+    def test_chankan_ron_is_chankan_rinshan_in_hora_record(self):
+        # chankan ron (kakan → hora, no intervening tsumo):
+        # the hora action record must carry is_chankan_rinshan=True
+        sk = StartKyoku(
+            type="start_kyoku",
+            bakaze="E",
+            doraMarker="1m",
+            kyoku=1,
+            honba=0,
+            kyotaku=0,
+            oya=0,
+            scores=(25000, 25000, 25000, 25000),
+            tehais=(_HAND13, _HAND1_WITH_E, _HAND13, _HAND13),
+        )
+        events = [
+            _sg(), sk,
+            _tsumo(0, "E"), _dahai(0, "E", tsumogiri=True),
+            _pon(1, 0, "E", ("E", "E")), _dahai(1, "6m"),
+            _tsumo(2, "9p"), _dahai(2, "9p", True),
+            _tsumo(3, "9p"), _dahai(3, "9p", True),
+            _tsumo(0, "9p"), _dahai(0, "9p", True),
+            _tsumo(1, "E"),
+            _kakan(1, "E", ("E", "E", "E")),
+            _hora(2, 1, (0, -8000, 8000, 0)),
+            _ek(), _eg(),
+        ]
+        result = process_game(events)
+        records = game_to_action_records(result, events)
+        hora_records = [r for r in records if r.get("action_type") == "hora"]
+        assert len(hora_records) == 1
+        assert hora_records[0].get("is_chankan_rinshan") is True, (
+            "chankan ron hora record must carry is_chankan_rinshan=True"
+        )
 
 
 # ---------------------------------------------------------------------------

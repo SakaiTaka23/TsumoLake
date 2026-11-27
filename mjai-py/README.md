@@ -1,139 +1,117 @@
 # mjai-py
 
-麻雀対局ログ（MJAI形式）を読み込み、DuckDB / Polars で分析できる構造化データに変換する Python ライブラリです。
-
-TsumoLake データレイクの分析レイヤーとして使用することを想定しています。
+麻雀対局ログ（MJAI形式）を読み込み、イベント駆動で局の状態を管理し、対局結果（局ごとの収支・和了情報・最終順位）に変換する Python ライブラリです。
 
 ## 機能
 
-- `.mjson` / `.mjson.gz` ファイルのパース（Pydantic によるバリデーション付き）
+- `.mjson` のパース（Pydantic によるバリデーション付き）。`.mjson.gz` は呼び出し側で展開してテキストを渡す
 - イベント駆動のゲーム状態管理（手牌・河・ドラ・スコア・局情報）
 - `process_game()` による対局全体の一括処理 → 局ごとの収支・和了情報・最終順位
-- Polars / DuckDB に渡せるフラット辞書リストへの変換
+- `mjai.yaku`（`riichienv` 連携）による和了の役・翻・符の再計算
 
 ## インストール
 
 ```bash
-# uv を使用
 uv add mjai-py
 ```
 
-## クイックスタート
+`riichienv`（役計算）は `pyproject.toml` 上は通常の依存として必須インストールされる。
 
-```python
-from pathlib import Path
-from mjai import parse_mjson_gz, process_game
-from mjai.export.to_records import game_to_kyoku_records, game_to_hora_records
-import polars as pl
+## API
 
-# 1. ログを読み込む
-events = parse_mjson_gz(Path("game.mjson.gz"))
+### `parse_mjson_lines(text: str) -> list[Event]`
 
-# 2. 対局を処理する
-result = process_game(events)
+MJSON（JSON Lines）のテキストをパースし、Pydantic でバリデーション済みのイベントオブジェクトのリストを返す。`.mjson.gz` の場合は呼び出し側で `gzip` で展開したテキストを渡す。不正な行があれば Pydantic の `ValidationError` を投げる。
 
-# 3. 結果を確認する
-print(result.names)          # ('PlayerA', 'PlayerB', 'PlayerC', 'PlayerD')
-print(result.final_scores)   # (32000, 28000, 21000, 19000)
-print(result.final_rank)     # (1, 2, 3, 4)
+### `process_game(events: list[Event]) -> GameResult`
 
-# 局ごとの収支を DataFrame にする
-kyoku_records = game_to_kyoku_records(result)
-df = pl.DataFrame(kyoku_records)
-print(df)
+対局全体のイベント列を処理し、局ごとの収支・和了情報・最終順位を1つの `GameResult` にまとめて返す。`start_game` が無い場合、または `start_kyoku` より前に `end_kyoku` が来た場合は `ValueError` を投げる。
 
-# 和了ごとの詳細を DataFrame にする
-hora_records = game_to_hora_records(result)
-df_hora = pl.DataFrame(hora_records)
-print(df_hora)
-```
+### `mjai.yaku.build_hora_contexts(events: list[Event]) -> list[list[HoraContext]]`
 
-## 出力スキーマ
+イベント列を再生し、局ごとの和了評価コンテキスト（`HoraContext`）のリストを返す。和了のない局は空リストになる。
 
-### `game_to_kyoku_records()` — 1局1行
+### `mjai.yaku.evaluate_hora(ctx: HoraContext) -> YakuResult`
 
-| フィールド      | 型          | 説明                                       |
-| --------------- | ----------- | ------------------------------------------ |
-| `bakaze`        | `str`       | 場風（`"E"` / `"S"` / `"W"`）              |
-| `kyoku`         | `int`       | 局番号（1〜4）                             |
-| `honba`         | `int`       | 本場数                                     |
-| `kyotaku`       | `int`       | 供託（リーチ棒）本数                       |
-| `oya`           | `int`       | 親のプレイヤーID（0〜3）                   |
-| `scores_before` | `list[int]` | 局開始時の点数                             |
-| `scores_after`  | `list[int]` | 局終了時の点数（和了/流局 delta 適用済み） |
-| `is_hora`       | `bool`      | 和了局かどうか                             |
-| `is_ryukyoku`   | `bool`      | 流局かどうか                               |
-| `dora_markers`  | `list[str]` | ドラ表示牌のリスト                         |
+`riichienv` で役・翻・符を評価する。例外は投げず、失敗は `YakuResult.error` に入る。MJAI の `hora` イベント自体には役名・翻数・符数が含まれないため（天鳳・雀魂の上流フォーマットの制約）、この再計算が必要になる。
 
-### `game_to_hora_records()` — 1和了1行
+### `mjai.yaku.verify_against_deltas(ctx: HoraContext, result: YakuResult, actor_delta_gross: int) -> bool`
 
-| フィールド  | 型          | 説明                                              |
-| ----------- | ----------- | ------------------------------------------------- |
-| `bakaze`    | `str`       | 場風                                              |
-| `kyoku`     | `int`       | 局番号                                            |
-| `honba`     | `int`       | 本場数                                            |
-| `actor`     | `int`       | 和了したプレイヤーID                              |
-| `target`    | `int`       | 放銃したプレイヤーID（ツモ和了は `actor` と同じ） |
-| `is_ron`    | `bool`      | ロン和了かどうか                                  |
-| `hora_tile` | `str`       | 和了牌                                            |
-| `deltas`    | `list[int]` | 各プレイヤーの点数変動                            |
-| `ura_dora`  | `list[str]` | 裏ドラ表示牌のリスト                              |
+`evaluate_hora()` の結果が対局ログの実際の点数変動（`deltas`）と厳密一致するかを判定する。
+
+API詳細・導出ルールは [`doc/mjai-py/yaku-interface-contract.md`](../doc/mjai-py/yaku-interface-contract.md)、実測精度・非対応ケースは [`doc/yaku-recalculation.md`](../doc/yaku-recalculation.md) を参照。
+
+## 主要な戻り値のフィールド
+
+### `GameResult`（`process_game()` の戻り値）
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `names` | `tuple[str, str, str, str]` | プレイヤー名 |
+| `kyoku_first` | `int` | 起家のプレイヤーID |
+| `aka_flag` | `bool` | 赤牌ありルールか |
+| `kyoku_results` | `list[KyokuResult]` | 局ごとの結果 |
+| `final_scores` | `tuple[int, int, int, int]` | 最終スコア |
+| `final_rank` | `tuple[int, int, int, int]` | 最終順位（同点は player_id が小さい方が上位） |
+
+### `KyokuResult`（1局）
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `kyoku` / `honba` / `kyotaku` / `bakaze` / `oya` | — | 局の基本情報 |
+| `scores_before` / `scores_after` | `tuple[int, int, int, int]` | 局開始時 / 終了時の点数（和了・流局の delta 適用済み） |
+| `hora_list` | `list[HoraInfo]` | この局の和了（ダブルロンは2件） |
+| `is_ryukyoku` | `bool` | 流局かどうか |
+| `dora_markers` | `list[str]` | ドラ表示牌のリスト |
+| `junme_final` | `int` | 最終の親打牌回数（一般的な「巡目」ではない。後述） |
+| `riichi_player_ids` / `riichi_junme` | `list[int]` | リーチしたプレイヤーIDと、その宣言時の `junme`（並行配列） |
+| `num_kans` | `int` | 槓の回数 |
+| `total_discards` | `int` | 総打牌数 |
+| `ura_dora_markers` | `list[str]` | 裏ドラ表示牌リスト |
+
+### `HoraInfo`（1和了）
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `actor` | `int` | 和了したプレイヤーID |
+| `target` | `int` | 放銃したプレイヤーID（ツモ和了は `actor` と同じ） |
+| `is_ron` | `bool` | ロン和了かどうか |
+| `hora_tile` | `str` | 和了牌 |
+| `deltas` | `tuple[int, int, int, int]` | 各プレイヤーの点数変動（ダブルロン時も各和了独立値） |
+| `ura_dora` | `list[str]` | 裏ドラ表示牌のリスト |
 
 ## MJAIフォーマットについて
 
-1ファイル = 1対局、1行 = 1イベントの JSON Lines 形式です。
+1ファイル = 1対局、1行 = 1イベントの JSON Lines 形式です。主なイベント: `start_game` / `start_kyoku` / `tsumo` / `dahai` / `chi` / `pon` / `daiminkan` / `ankan` / `kakan` / `reach` / `reach_accepted` / `hora` / `ryukyoku` / `end_kyoku` / `end_game`。
 
-```jsonl
-{"type":"start_game","names":["A","B","C","D"],"kyoku_first":0,"aka_flag":true}
-{"type":"start_kyoku","bakaze":"E","kyoku":1,"honba":0,"kyotaku":0,"oya":0,...}
-{"type":"tsumo","actor":0,"pai":"5m"}
-{"type":"dahai","actor":0,"pai":"1z","tsumogiri":false}
-...
-{"type":"hora","actor":1,"target":0,"deltas":[-8000,8000,0,0],"ura_markers":[]}
-{"type":"end_kyoku"}
-{"type":"end_game"}
-```
-
-タイル表記: `1m`〜`9m`（萬子）、`1p`〜`9p`（筒子）、`1s`〜`9s`（索子）、
-`E/S/W/N/P/F/C`（字牌）、`5mr/5pr/5sr`（赤五）
+タイル表記: `1m`〜`9m`（萬子）、`1p`〜`9p`（筒子）、`1s`〜`9s`（索子）、`E/S/W/N/P/F/C`（字牌）、`5mr/5pr/5sr`（赤五）。`0m`系の表記ではない。
 
 ## モジュール構成
 
 ```
 src/mjai/
-├── export/       # フラット辞書リスト変換
-├── parser/       # .mjson / .mjson.gz パーサー
-├── processor/    # process_game() エントリポイント
+├── parser/       # .mjson パーサー（parse_mjson_lines）
+├── processor/    # process_game() エントリポイント・結果の dataclass
 ├── state/        # イベント駆動ゲーム状態管理
-│   ├── score_state.py
-│   ├── kyoku_state.py
-│   ├── tehai_state.py
-│   ├── dora_state.py
-│   ├── kawa_state.py
-│   └── game_state.py
-└── types/        # Pydantic によるイベント型定義
+│   ├── score_state.py / kyoku_state.py / tehai_state.py
+│   ├── dora_state.py / kawa_state.py / game_state.py
+├── types/        # Pydantic によるイベント型定義
+└── yaku/         # riichienv 連携の役・翻・符再計算
+    ├── tiles136.py / conditions.py / evaluate.py
 ```
 
 ## 開発
 
 ```bash
-# 依存インストール
-uv sync
-
-# テスト
-just test
-
-# lint + フォーマットチェック + テスト（CI相当）
-just ci
-
-# フォーマット自動修正
-just fmt
+uv sync       # 依存インストール
+just test     # テスト
+just ci       # lint + フォーマットチェック + テスト（CI相当）
+just fmt      # フォーマット自動修正
 ```
 
 ## 設計上の注意点
 
-詳細は [doc/known-issues.md](doc/known-issues.md) を参照してください。
-
-- `ScoreState` はリーチ棒（`reach_accepted` -1000）のみを局中に即時反映します。和了・流局の点数変動は `hora.deltas` / `ryukyoku.deltas` として `KyokuResult.scores_after` に反映されます。
-- `start_kyoku` イベントなしに `end_kyoku` が来た場合は `ValueError` を送出します。
-- ダブロン時の `hora.deltas` は各和了の独立した移動量です（累積値ではありません）。
+- `ScoreState` はリーチ棒（`reach_accepted` -1000）のみを局中に即時反映する。和了・流局の点数変動は `hora.deltas` / `ryukyoku.deltas` として `KyokuResult.scores_after` に反映される
+- `start_kyoku` イベントなしに `end_kyoku` が来た場合は `ValueError` を送出する
+- ダブロン時の `hora.deltas` は各和了の独立した移動量（累積値ではない）
+- `junme` は「親の打牌回数」であり、一般的な麻雀の「巡目」とは異なる。鳴きが入った局では実態の進行より少なくなる

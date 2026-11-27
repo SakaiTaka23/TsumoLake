@@ -120,8 +120,7 @@ lake/
 │   └── tenhou/YYYY/{game_id}.parse-error.jsonl # parse_mjson_lines/process_game 失敗時はファイル全体を退避
 │
 └── meta/
-    ├── tenhou.db                     # △ 変換進捗SQLite（tenhou-scraper側。パイプライン管理専用）
-    └── catalog.json                  # △ 未実装
+    └── tenhou.db                     # △ 変換進捗SQLite（tenhou-scraper側。パイプライン管理専用）
 ```
 
 `meta/processed_ids.txt` は旧 `bronze_to_silver.py` 時代の増分処理ファイルで、現在のDagsterパイプラインには対応する仕組みが無い（パーティションのマテリアライズ状態はDagster自身が追跡する）。

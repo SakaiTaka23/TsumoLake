@@ -4,17 +4,18 @@ JupyterLab + Polarsを使ったTsumoLakeデータの分析手順と注意点。
 
 環境セットアップ・JupyterLabの起動方法・notebookの置き場所は [`operations.md`](./operations.md) を参照。
 
-このドキュメントの Polars のクエリ例は**すべて実データ（2026年1月分・12,188対局 / 129,179局）で実行して出力を確認済み**。コメントの数値はその実測値。DuckDB の例のみ未検証（`duckdb` 未インストール）。
+このドキュメントの Polars のクエリ例は**すべて実データ（2026年1月分・12,188対局 / 129,179局）で実行して出力を確認済み**。コメントの数値はその実測値。
 
 ## 分析方法の選択
 
-| 方法 | 使うレイヤー | 適用場面 | 注意点 |
-|---|---|---|---|
-| **Polars + Silver Parquet** | Silver | 局・対局粒度の集計・分析（主な起点） | `pipeline/bronze_to_silver.py` の実行が前提 |
-| **DuckDB + Silver Parquet** | Silver | SQLで書きたい場合・複数テーブルJOIN | Polarsとの相互運用可 |
-| **Polars + Bronze MJSON直接** | Bronze | 探索・スキーマ開発・小サンプル確認 | 毎回全スキャン、遅い |
-| **Polars + cache Parquet** | cache | シャンテン数など再計算コストが高い値 | mjai-ts処理済みが前提。現時点では未実装 |
-| **mjai-ts (TypeScript)** | — | シャンテン数・有効牌など精密計算 | Python連携が必要。結果はcacheに保存 |
+| 方法                          | 使うレイヤー | 適用場面                             | 注意点                                                                     |
+| ----------------------------- | ------------ | ------------------------------------ | -------------------------------------------------------------------------- |
+| **Polars + Silver Parquet**   | Silver       | 局・対局粒度の集計・分析（主な起点） | Dagster パイプライン（`pipeline/dagster_pipeline/`）でのアセット生成が前提 |
+| **Polars + Bronze MJSON直接** | Bronze       | 探索・スキーマ開発・小サンプル確認   | 毎回全スキャン、遅い                                                       |
+| **Polars + cache Parquet**    | cache        | シャンテン数など再計算コストが高い値 | mjai-ts処理済みが前提。現時点では未実装                                    |
+| **mjai-ts (TypeScript)**      | —            | シャンテン数・有効牌など精密計算     | Python連携が必要。結果はcacheに保存                                        |
+
+`duckdb`/`altair` はこのリポジトリのどの workspace にも依存として入っていない（分析用の依存はルート `pyproject.toml` の `analysis` グループにある `jupyterlab`/`matplotlib` のみ）。SQLで書きたい場合は別途インストールすること。
 
 **推奨**: Silver Parquetを Polars で分析するのが基本。探索段階は Bronze の MJSON で小サンプルを試し、必要になったら Silver を生成する。
 
@@ -22,17 +23,7 @@ JupyterLab + Polarsを使ったTsumoLakeデータの分析手順と注意点。
 
 ## セットアップ
 
-依存の追加と JupyterLab の起動は [`operations.md`](./operations.md) に手順がある。要点のみ:
-
-```bash
-cd mjai-py
-uv add --group analysis jupyterlab duckdb altair   # 初回のみ
-
-cd ..                                              # リポジトリルートに戻る
-uv run --project mjai-py jupyter lab
-```
-
-**リポジトリルートから起動する**こと。`uv --directory mjai-py run` は cwd を移動してしまい `lake/` への相対パスが壊れる。
+依存の追加と JupyterLab の起動手順は [`operations.md`](./operations.md) を参照（`analysis` 依存グループはルートの `pyproject.toml` にあり、`uv sync --group analysis` → `uv run --group analysis jupyter lab` で起動する）。
 
 ## Polarsでの基本的な読み込み
 
@@ -72,63 +63,72 @@ print(kyoku.schema)   # 実物が最も確実
 
 `games`（1対局1行 / 12,188行）:
 
-| カラム | 型 | 説明 |
-|---|---|---|
-| `game_id` | String | 天鳳の対局ID |
-| `source` | String | `tenhou` |
-| `game_date` | String | `YYYYMMDD`（**Date型ではない**） |
-| `year` | Int64 | |
-| `player_names` | List[String] | 座席順（0〜3） |
-| `final_scores` | List[Int64] | 最終点数 |
-| `final_ranks` | List[Int64] | 最終順位（1〜4） |
-| `num_kyoku` | Int64 | 総局数 |
-| `room_id` | String | 天鳳のログタイプ（例: `00a9`） |
-| `aka_flag` | Boolean | 赤五ルール |
+| カラム         | 型           | 説明                             |
+| -------------- | ------------ | -------------------------------- |
+| `game_id`      | String       | 天鳳の対局ID                     |
+| `source`       | String       | `tenhou`                         |
+| `game_date`    | String       | `YYYYMMDD`（**Date型ではない**） |
+| `year`         | Int64        |                                  |
+| `player_names` | List[String] | 座席順（0〜3）                   |
+| `final_scores` | List[Int64]  | 最終点数                         |
+| `final_ranks`  | List[Int64]  | 最終順位（1〜4）                 |
+| `num_kyoku`    | Int64        | 総局数                           |
+| `room_id`      | String       | 天鳳のログタイプ（例: `00a9`）   |
+| `aka_flag`     | Boolean      | 赤五ルール                       |
 
 `kyoku`（1局1行 / 129,179行）:
 
-| カラム | 型 | 説明 |
-|---|---|---|
-| `game_id` / `source` / `game_date` / `year` | | `games` と同じ |
-| `bakaze` | String | 場風（E/S/W/N）**重複排除キーの一部** |
-| `kyoku` | Int64 | 局数（1〜4） |
-| `honba` | Int64 | |
-| `kyotaku` | Int64 | 局開始時の供託本数 |
-| `oya` | Int64 | 親の座席（0〜3） |
-| `scores_before` / `scores_after` | List[Int64] | 局前後の点数 |
-| `is_hora` | Boolean | 和了で終局したか |
-| `is_ryukyoku` | Boolean | 流局で終局したか |
-| `dora_markers` | List[String] | ドラ表示牌（カンドラ含む） |
-| `ura_dora_markers` | List[String] | 裏ドラ表示牌 |
-| `junme_final` | Int64 | 終局時の巡目 |
-| `num_riichi_players` | Int64 | 局内リーチ人数（0〜3） |
-| `riichi_player_ids` | List[Int64] | リーチした座席（宣言順） |
-| `num_kans` | Int64 | 局内のカン数 |
-| `total_discards` | Int64 | 局内の総打牌数 |
-| `deltas` | List[Int64] | 点数変動（4人分） |
-| `hora_tile` | String (nullable) | 和了牌 |
-| `hora_is_ron` | Boolean (nullable) | ロンなら `True`、ツモなら `False` |
-| `hora_winners` | List[Int64] | 和了者の座席（ダブロンで2要素） |
+| カラム                                      | 型                 | 説明                                                       |
+| ------------------------------------------- | ------------------ | ---------------------------------------------------------- |
+| `game_id` / `source` / `game_date` / `year` |                    | `games` と同じ                                             |
+| `bakaze`                                    | String             | 場風（E/S/W/N）**重複排除キーの一部**                      |
+| `kyoku`                                     | Int64              | 局数（1〜4）                                               |
+| `honba`                                     | Int64              |                                                            |
+| `kyotaku`                                   | Int64              | 局開始時の供託本数                                         |
+| `oya`                                       | Int64              | 親の座席（0〜3）                                           |
+| `scores_before` / `scores_after`            | List[Int64]        | 局前後の点数                                               |
+| `is_hora`                                   | Boolean            | 和了で終局したか                                           |
+| `is_ryukyoku`                               | Boolean            | 流局で終局したか                                           |
+| `dora_markers`                              | List[String]       | ドラ表示牌（カンドラ含む）                                 |
+| `ura_dora_markers`                          | List[String]       | 裏ドラ表示牌                                               |
+| `junme_final`                               | Int64              | 終局時の巡目                                               |
+| `num_riichi_players`                        | Int64              | 局内リーチ人数（0〜3）                                     |
+| `riichi_player_ids`                         | List[Int64]        | リーチした座席（宣言順）                                   |
+| `riichi_junme`                              | List[Int64]        | 各リーチ宣言時の `junme`（`riichi_player_ids` と並行配列） |
+| `num_kans`                                  | Int64              | 局内のカン数                                               |
+| `total_discards`                            | Int64              | 局内の総打牌数                                             |
+| `deltas`                                    | List[Int64]        | 点数変動（4人分）                                          |
+| `hora_tile`                                 | String (nullable)  | 和了牌                                                     |
+| `hora_is_ron`                               | Boolean (nullable) | ロンなら `True`、ツモなら `False`                          |
+| `hora_winners`                              | List[Int64]        | 和了者の座席（ダブロンで2要素）                            |
 
-**存在しないカラム**: `result_type` / `han` / `fu` / `yaku` / `winner` / `loser` / `hora_points` / `riichi_count` / `kyoku_idx` / `score_deltas` / `start_scores`。対応する情報は以下で代替する。
+**`kyoku` テーブルに存在しないカラム**: `result_type` / `han` / `fu` / `yaku` / `winner` / `loser` / `hora_points` / `riichi_count` / `kyoku_idx` / `score_deltas` / `start_scores`。対応する情報は以下で代替する。
 
-| 欲しい情報 | 代わりに使うもの |
-|---|---|
-| 和了/流局の判定 | `is_hora` / `is_ryukyoku` |
-| 和了者 | `hora_winners`（List なので `explode` が必要） |
-| 放銃者 | `deltas` の最小要素の位置（`list.arg_min()`）。ロン時のみ意味を持つ |
-| 和了打点 | `deltas` から和了者の増分を取る |
-| リーチ人数 | `num_riichi_players` |
+| 欲しい情報      | 代わりに使うもの                                                                   |
+| --------------- | ---------------------------------------------------------------------------------- |
+| 和了/流局の判定 | `is_hora` / `is_ryukyoku`                                                          |
+| 和了者          | `hora_winners`（List なので `explode` が必要）                                     |
+| 放銃者          | `deltas` の最小要素の位置（`list.arg_min()`）。ロン時のみ意味を持つ                |
+| 和了打点        | `deltas` から和了者の増分を取る                                                    |
+| リーチ人数      | `num_riichi_players`                                                               |
+| 翻数・符・役名  | `hora` テーブルの `outcome_hora_han`/`outcome_hora_fu`/`outcome_hora_yaku`（次項） |
 
-**翻数・符・役名は Silver に存在しない。** これはパイプラインの実装漏れではなく、**Bronze の MJSON 自体に含まれていない**。天鳳の `hora` イベントは以下の5キーのみで、`fan` / `fu` / `yakus` を持たない（2026年1月分の hora イベント7,213件すべてで確認）。
+**翻数・符・役名は `kyoku` テーブルには無いが、`hora` テーブル（和了粒度・別テーブル）には実装済みで存在する。** `(game_id, bakaze, kyoku, honba)` で `kyoku` と JOIN する。天鳳の `hora` イベント自体は以下の5キーのみで `fan` / `fu` / `yakus` を持たない（2026年1月分の hora イベント7,213件すべてで確認）が、これは Bronze の制約であって Silver の欠落ではない。
 
 ```json
-{"type":"hora","actor":3,"target":3,"deltas":[-1000,-500,-500,4000],"ura_markers":["W"]}
+{ "type": "hora", "actor": 3, "target": 3, "deltas": [-1000, -500, -500, 4000], "ura_markers": ["W"] }
 ```
 
-ただし **MJSON に含まれていないことと、算出できないことは別**である。天鳳の houou 牌譜は `start_kyoku.tehais` に**4人全員の配牌13枚が開示されている**（2,000ファイルの全 `start_kyoku` で確認済み。マスクは1件もない）。したがってイベント列を再生すれば全局の手牌を復元でき、翻数・符・役名は**再計算できる**。
+houou 牌譜は `start_kyoku.tehais` に**4人全員の配牌13枚が開示されている**（2,000ファイルの全 `start_kyoku` で確認済み。マスクは1件もない）ため、イベント列を再生して手牌を復元し、[RiichiEnv](https://github.com/smly/RiichiEnv)（`riichienv`, Apache-2.0）で翻数・符・役名を**再計算**している（`mjai.yaku` モジュール）。`hora` テーブルの主なカラム:
 
-再計算には [RiichiEnv](https://github.com/smly/RiichiEnv)（`pip install riichienv`, Apache-2.0, Rust実装）を使う。単一和了の局を天鳳の `deltas` と厳密照合した実測一致率は **99.99%**（26,612件中26,610件一致）。詳細な手順と既知の制約は [`yaku-recalculation.md`](./yaku-recalculation.md) を参照。
+| カラム                                 | 型               | 説明                                 |
+| -------------------------------------- | ---------------- | ------------------------------------ |
+| `outcome_hora_han` / `outcome_hora_fu` | Int32 (nullable) | 翻数・符数。評価失敗時は `null`      |
+| `outcome_hora_yaku`                    | List[String]     | 役名（日本語）。評価失敗時は空リスト |
+| `outcome_hora_points`                  | Int32 (nullable) | 素点（供託・積み棒を含まない）       |
+| `outcome_hora_verified`                | Boolean          | `deltas` と厳密一致したか            |
+
+一致率は実測で約99.76%（副露あり99.90%・門前99.64%）。**`outcome_hora_verified == True` の行だけを信頼して集計すること。** 詳細は [`data-lake.md`](./data-lake.md) の `hora/` テーブル節と [`yaku-recalculation.md`](./yaku-recalculation.md) を参照。
 
 ### MJSONを直接読み込む（探索用）
 
@@ -164,12 +164,12 @@ def load_mjson_dir(pattern: str) -> pl.DataFrame:
 
 データソースによってタイル表記が異なる:
 
-| ソース | 赤五の表記 | 字牌の表記 |
-|---|---|---|
+| ソース                    | 赤五の表記          | 字牌の表記                        |
+| ------------------------- | ------------------- | --------------------------------- |
 | tenhou-to-mjai出力 (MJAI) | `5mr`, `5pr`, `5sr` | `E`, `S`, `W`, `N`, `P`, `F`, `C` |
-| mjai-ts | `0m`, `0p`, `0s` | `E`, `S`, `W`, `N`, `P`, `F`, `C` |
+| mjai-ts                   | `0m`, `0p`, `0s`    | `E`, `S`, `W`, `N`, `P`, `F`, `C` |
 
-**Silver Parquet では `0m` / `0p` / `0s` に統一済み**（`bronze_to_silver.py` が変換する）。Bronze の MJSON を直接読むときだけ変換が必要。
+**Silver Parquet では `0m` / `0p` / `0s` に統一済み**（`pipeline/dagster_pipeline/assets.py` の `RED_FIVE_MAP` が変換する）。Bronze の MJSON を直接読むときだけ変換が必要。
 
 ```python
 # Bronze を直接読む場合のみ: tenhou-to-mjai形式 → 統一形式
@@ -217,7 +217,7 @@ for path in sorted(glob.glob("2026-tenho-logs/*.mjson"))[:100]:
 
 ### 4. 点数情報は `deltas` から導出する
 
-Silver に `hora_points` / `han` / `fu` はない。`deltas`（点数変動・4人分）から計算する。
+`kyoku` テーブルに `hora_points` / `han` / `fu` はない（`hora` テーブルの `outcome_hora_points`/`_han`/`_fu` を使う。前述「Silver の実スキーマ」参照）。`kyoku` だけで実収支を見たい場合は `deltas`（点数変動・4人分）から計算する。
 
 ```python
 # 和了者の増分 = 実質の和了打点（供託・積み棒を含む）
@@ -249,15 +249,15 @@ kyoku.filter(pl.col("hora_winners").list.len() >= 2).height   # 726
 `is_ryukyoku` は立つが、**流局理由のカラムはない**。Bronze の `ryukyoku` イベント自体が `type` と `deltas` の2キーしか持たず、`reason` を含まない（2026年1月分1,319件すべて）。
 
 ```json
-{"type":"ryukyoku","deltas":[1500,-500,-500,-500]}
+{ "type": "ryukyoku", "deltas": [1500, -500, -500, -500] }
 ```
 
 九種九牌・四槓散了・四風連打などの特殊終局を区別したい場合は、`deltas` のパターンや `junme_final` から推定するしかない。実測での分布（20,313局）:
 
-| `deltas` の合計 | 局数 | 意味 |
-|---|---|---|
+| `deltas` の合計             | 局数   | 意味                                           |
+| --------------------------- | ------ | ---------------------------------------------- |
 | `-1000` / `-2000` / `-3000` | 12,842 | リーチ棒が供託に残った（合計がマイナスになる） |
-| `0` | 7,471 | 供託の増減なし |
+| `0`                         | 7,471  | 供託の増減なし                                 |
 
 このうち `deltas` が全員0の局は2,083件で、全員ノーテンまたは特殊終局にあたる。ただし両者は `deltas` だけでは区別できない（`junme_final` が極端に小さければ九種九牌・四風連打の可能性が高い、という程度の推定にとどまる）。
 
@@ -459,81 +459,21 @@ result = pl.read_parquet("lake/cache/my_agg.parquet")
 
 ## 翻数・符・役名の再計算
 
-**翻数・符・役名は Silver にも Bronze にも存在しない**（前述「Silver の実スキーマ」参照）が、**イベント列から再計算できる**。houou 牌譜は4人全員の配牌が開示されているため、手牌を復元して役計算にかけられる。
+**Bronze の MJSON には翻数・符・役名が無い**が、`hora` Silver テーブルには `mjai.yaku`（[RiichiEnv](https://github.com/smly/RiichiEnv) 連携）による再計算済みの値が実装済みで入っている（前述「Silver の実スキーマ」参照）。通常の分析では自前で再計算する必要はなく、`hora` テーブルを読めばよい。
 
-推奨は **RiichiEnv**（`pip install riichienv`）。Rust実装で 4.6 ms/ゲーム、単一和了局での一致率99.99%。実装手順・既知の制約・非対応ケースは [`yaku-recalculation.md`](./yaku-recalculation.md) にまとめてある。
-
-結果は `lake/cache/` に保存して使い回す。
-
-### 参考: mjai-ts との連携（TypeScript → Python）
-
-`mjai-ts` の `Riichi.calc()` でも計算できるが、Node.js プロセス呼び出しのオーバーヘッドが大きく、全局の一括処理には向かない。単発の検算用途に留める。
-
-Pythonから呼び出す方法:
-
-```python
-import subprocess, json
-
-def calc_score(notation: str) -> dict:
-    result = subprocess.run(
-        ["node", "-e", f"""
-        const {{ Riichi }} = require('mjai-ts');
-        const r = new Riichi('{notation}');
-        console.log(JSON.stringify(r.calc()));
-        """],
-        capture_output=True, text=True
-    )
-    return json.loads(result.stdout)
-
-score = calc_score("112233456789m1s1s")
-print(score["han"], score["fu"], score["ten"])
-```
-
-または `mjai-ts` をNode.js APIサーバーとして立ち上げてHTTP経由で叩く方式も有効。
+実測一致率・既知の制約・非対応ケースは [`yaku-recalculation.md`](./yaku-recalculation.md) にまとめてある。自分で再計算ロジックを触る場合は `mjai-py` の `mjai.yaku`（[`mjai-py/README.md`](../mjai-py/README.md) 参照）を使う。
 
 ## JupyterLabでの推奨ライブラリ
 
+実際にインストールされているのは `polars` / `matplotlib`（ルート `pyproject.toml` の `analysis` 依存グループ）。
+
 ```python
 import polars as pl          # データフレーム処理
-import altair as alt         # 宣言的ビジュアライゼーション
-import duckdb                # SQLでParquetクエリ
+import matplotlib.pyplot as plt  # グラフ描画
 from pathlib import Path
 import json
 ```
 
 インストール手順は [`operations.md`](./operations.md) の「分析用の依存を追加」を参照。
 
-DuckDBを使ったPolars連携:
-```python
-import duckdb
-
-conn = duckdb.connect()
-
-# 終局理由の内訳
-conn.execute("""
-    SELECT
-        SUM(is_hora::INT)     AS hora,
-        SUM(is_ryukyoku::INT) AS ryukyoku,
-        COUNT(*)              AS total
-    FROM 'lake/silver/kyoku/**/*.parquet'
-""").pl()  # Polars DataFrameとして返る
-
-# games と kyoku を JOIN（Gold不要）
-conn.execute("""
-    SELECT g.room_id, COUNT(*) AS kyoku_count, AVG(k.junme_final) AS avg_junme
-    FROM 'lake/silver/kyoku/**/*.parquet' k
-    JOIN 'lake/silver/games/**/*.parquet' g USING (game_id)
-    WHERE k.is_hora
-    GROUP BY g.room_id
-""").pl()
-
-# List カラムは UNNEST で展開する（Polars の explode 相当）
-conn.execute("""
-    SELECT w AS seat, COUNT(*) AS wins
-    FROM 'lake/silver/kyoku/**/*.parquet', UNNEST(hora_winners) AS t(w)
-    WHERE is_hora
-    GROUP BY w ORDER BY w
-""").pl()
-```
-
-**注意**: DuckDB のクエリ例は `duckdb` 未インストールのため未検証。SQL 構文（特に `UNNEST` の書式）はバージョンによって差があるので、動かない場合は `duckdb.__version__` を確認のうえドキュメントを参照すること。Polars 版の同等クエリは前述の「典型的な分析パターン」にあり、そちらは実行確認済み。
+SQLで書きたい場合は `duckdb` を別途追加する必要がある（現状どの `pyproject.toml` にも入っていない）。追加すれば Parquet を直接クエリできる（`SELECT ... FROM 'lake/silver/kyoku/**/*.parquet'`、List カラムは `UNNEST` で展開）。Polars 版の同等クエリは前述の「典型的な分析パターン」にあり、そちらは実データで実行確認済み。

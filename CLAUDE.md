@@ -10,93 +10,93 @@ TsumoLakeは、麻雀対局データを**データレイク**として蓄積・�
 
 ## リポジトリ構成
 
+`tenhou-to-mjai`（Rust製スクレイパー、外部プロジェクト: https://github.com/NikkeTryHard/tenhou-to-mjai）と `mjai-ts`（TypeScript製MJAIパーサー）は、このリポジトリには含まれていない。年別アーカイブを取得するための外部ツール・外部npmパッケージとして参照するのみ（詳細は README.md の「既存のデータセット」を参照）。
+
+TsumoLake 自体は単一のgitリポジトリで、ルートの `pyproject.toml` が `mjai-py` / `pipeline` / `analysis` を uv workspace のメンバーとして束ねている。
+
 ```
 TsumoLake/
-├── tenhou-to-mjai/    # Rust製スクレイパー・変換パイプライン（サブリポジトリ）
-├── mjai-ts/           # TypeScript製MJAIパーサー・ゲームロジックライブラリ（サブリポジトリ）
+├── mjai-py/           # MJAIパーサー・ゲーム状態管理・役計算（riichienv連携）ライブラリ
+├── pipeline/           # Dagsterベースの Bronze → Silver 変換（パッケージ名 dagster_pipeline）
+├── analysis/           # JupyterLab notebook（+ matplotlib）
 ├── doc/               # 設計ドキュメント・分析ガイド
 │   ├── pipeline.md        # データ変換パイプラインの詳細
 │   ├── data-lake.md       # データレイク設計・ストレージ構造
-│   └── analysis-guide.md  # JupyterLab + Polarsによる分析手順
+│   ├── analysis-guide.md  # JupyterLab + Polarsによる分析手順
+│   └── operations.md      # 運用手順（コマンド集）
 └── CLAUDE.md          # このファイル
 ```
 
-## サブリポジトリの役割
+## 各ディレクトリの役割
 
-### `tenhou-to-mjai/` (Rust)
+### `mjai-py/`（Python ライブラリ）
 
-- 天鳳の対局ログをスクレイピングし、MJAI形式（`.mjson.gz`）に変換するCLIツール群
-- `majsoul` サブコマンドも存在するが、TsumoLakeでは使わない
-- `tenhou-scraper` コマンドで fetch → download → convert → package のパイプラインを実行
-- SQLiteで変換進捗を管理（`tenhou.db`）
-- `convlog` クレートがコア変換ロジックを担当
+- MJAIフォーマット（`.mjson`）のパーサー、イベント駆動のゲーム状態管理、`process_game()` による対局処理
+- `mjai.yaku`: `riichienv` 連携による和了の役・翻・符の再計算
+- 詳細は `mjai-py/README.md` を参照
 
-### `mjai-ts/` (TypeScript)
+### `pipeline/`（Dagster, Python パッケージ名 `dagster_pipeline`）
 
-- MJAIフォーマットのパーサー、ゲーム状態管理、役・点数計算ライブラリ
-- データレイクから読み込んだMJSONを解析・エンリッチするための分析補助ツールとして使用できる
-- npmパッケージとして公開中（`mjai-ts`）
+- Bronze（天鳳MJSON）→ Silver（Parquet）の変換を Dagster アセットとして実装
+- アセット: `games` / `kyoku` / `hora`（monthly パーティション） / `actions`（daily パーティション）
+- 起動: `cd pipeline && uv run dagster dev -m dagster_pipeline`
+
+### `analysis/`
+
+- JupyterLab notebook（Polars / matplotlib）で Silver Parquet を分析する
 
 ## データフロー
 
 ```
-天鳳XML
+天鳳XML（外部の tenhou-to-mjai で取得・変換）
         ↓
-  tenhou-scraper (変換)
+  .mjson ファイル群 ← データレイクのBronzeレイヤー
         ↓
-  .mjson.gz ファイル群 ← データレイクのRawレイヤー
+  pipeline/dagster_pipeline（Pydanticバリデーション → タイル表記正規化 → Pandera検証）
         ↓
-  パーティション整理 (年/月/日/ソース)
-        ↓
-  Parquet変換（イベント別フラット化）← 分析レイヤー
+  Parquet（games / kyoku / hora / actions）← Silverレイヤー
         ↓
   JupyterLab + Polars で分析
 ```
 
 ## 開発時の注意事項
 
-### tenhou-to-mjai
+### mjai-py
 
-- Rustプロジェクト。`cargo build --release` でビルド
-- SQLiteのWALモードを有効化してから書き込む（`enable_wal_mode()`）
-- `paipu_url`カラムはスキーママイグレーションで後付け追加された（既存DBには`ALTER TABLE`で追加）
+- `uv sync` → `uv run pytest`（詳細は `mjai-py/README.md`）
+- `riichienv` は現状 `mjai-py/pyproject.toml` の必須依存
 
-### mjai-ts
+### pipeline
 
-- pnpmワークスペース。`pnpm install` → `pnpm build`
-- Zodバリデーション付きパーサー。不正MJSONはエラーをスローする（`ParseInput`）かResultを返す（`ParseInputSafe`）
-- タイル表記: `1m`〜`9m`（萬子）、`1p`〜`9p`（筒子）、`1s`〜`9s`（索子）、`E/S/W/N/P/F/C`（字牌）、`0m/0p/0s`（赤五）
+- `cd pipeline && uv run pytest`
+- `TSUMOLAKE_BRONZE_ROOT` / `TSUMOLAKE_QUARANTINE_ROOT` / `TSUMOLAKE_LAKE_ROOT` 環境変数でパスを切り替え可能（デフォルトはいずれもリポジトリルートの `lake/` 配下）
 
 ## MJAIフォーマット規約
 
 - 1ファイル = 1対局、1行 = 1イベント（JSON Lines）
-- ファイル拡張子: `.mjson`（gzip圧縮済みだが拡張子はそのまま）
+- ファイル拡張子: `.mjson`（gzip圧縮済みの場合もあるが拡張子はそのまま）
 - イベント型: `start_game`, `start_kyoku`, `tsumo`, `dahai`, `pon`, `chi`, `daiminkan`, `ankan`, `kakan`, `reach`, `reach_accepted`, `hora`, `ryukyoku`, `end_kyoku`, `end_game`
-- タイル表記は `tenhou-to-mjai` 側と `mjai-ts` 側で微妙に異なる（赤五: `5mr` vs `0m`）— データソースに応じて変換が必要
+- タイル表記: tenhou-to-mjai出力（= mjai-pyの入力）は `5mr`/`5pr`/`5sr`（赤五）。外部の `mjai-ts` は `0m`/`0p`/`0s`。Silverはタイル表記を `0m` 系に正規化して `mjai-ts` 側に揃える（`pipeline/dagster_pipeline/assets.py` の `RED_FIVE_MAP`）
 
 ## よくある作業パターン
 
 ### 新規年データの取り込み（天鳳）
-```bash
-cd tenhou-to-mjai
-tenhou-scraper fetch --start 20260101 --end 20261231
-tenhou-scraper download
-tenhou-scraper convert --output mjai/ --players 4 --hanchan
-tenhou-scraper package --input mjai/ --output houou-2026.zip
-```
 
-### Bronze → Silver 変換
+外部の `tenhou-scraper`（tenhou-to-mjai リポジトリのCLI、このリポジトリには含まれない）で fetch → download → convert → package を実行し、`.mjson` を `lake/bronze/landing/tenhou/<year>/` に配置する。
+
+### Bronze → Silver 変換（Dagster）
 ```bash
-cd mjai-py
-uv run python ../pipeline/bronze_to_silver.py \
-    --input ../2026-tenho-logs --output ../lake --source tenhou --year 2026
+cd pipeline
+uv run dagster dev -m dagster_pipeline   # ローカルUIで各パーティションをマテリアライズ
+# もしくはCLIで直接マテリアライズ（games/kyoku/hora は monthly、actions は daily パーティション）:
+uv run dagster asset materialize -m dagster_pipeline --select games,kyoku,hora --partition 2026-01
+uv run dagster asset materialize -m dagster_pipeline --select actions --partition 2026-01-01
 ```
 
 詳細な運用手順は `doc/operations.md` を参照。
 
 ### 分析環境の準備
 ```bash
-# Parquet変換後
-cd analysis/
-jupyter lab
+# リポジトリルートから
+uv run --group analysis jupyter lab
 ```

@@ -1,21 +1,23 @@
 # TsumoLake Silver 層スキーマレビュー
 
-**レビュー対象**: `pipeline/silver_schema.py`（GamesSchema / KyokuSchema / HoraSchema）
-**参照**: `pipeline/to_records.py`, `pipeline/bronze_to_silver.py`, `analysis/BRIEFING.md`
+> **このレビューは2026-08-17時点のもの。** 当時のパスは `pipeline/silver_schema.py` / `pipeline/bronze_to_silver.py` だったが、その後パイプラインは Dagster ベース（`pipeline/dagster_pipeline/`）に移行した。`pipeline/bronze_to_silver.py` は現存しない。提案の多くはその後実際に実装された（riichi_junme、hora_hand/wait_tiles/wait_type、`outcome_hora_yaku` の nullable 修正、ActionSchema 追加など）。各項目に実装状況（✅実装済み／❌未実装）を付記した。現状の正本は `pipeline/dagster_pipeline/silver_schema.py` と `doc/data-lake.md`。
+
+**レビュー対象（当時）**: `pipeline/silver_schema.py`（GamesSchema / KyokuSchema / HoraSchema） → 現在は `pipeline/dagster_pipeline/silver_schema.py`
+**参照（当時）**: `pipeline/to_records.py`, `pipeline/bronze_to_silver.py`, `analysis/BRIEFING.md` → 現在は `pipeline/dagster_pipeline/to_records.py`, `pipeline/dagster_pipeline/assets.py`
 
 ---
 
 ## 0. サマリー
 
-| 観点 | 現状 | 評価 |
-|---|---|---|
-| GamesSchema | 1ゲーム1行、メタ情報中心 | 概ね妥当。段位/R/卓情報が欠落 |
-| KyokuSchema | 1局1行、局サマリー | 二者和了時の情報欠損。リーチ順目が per-player でない（BRIEFING の要件未達） |
-| HoraSchema | 1和了1行、役計算付き | 充実。`outcome_hora_yaku` の nullability 不整合のみ |
-| Dahai テーブル | `to_records.py` に実装済みだが Silver 未定義 | **要追加**。BRIEFING のリーチ分析の中核 |
-| Action テーブル | 同上 | **要追加**。逐次アクション分析の中核。サイズ大 |
-| Kawa テーブル | 同上 | dahai と機能重複。**Silver には不要**（dahai で代替可能） |
-| パーティション | `source={source}/year={year}` | 大テーブルには月パーティション推奨 |
+| 観点 | 現状（当時） | 評価 | 実装状況（現在） |
+|---|---|---|---|
+| GamesSchema | 1ゲーム1行、メタ情報中心 | 概ね妥当。段位/R/卓情報が欠落 | ❌未実装（`player_dans`/`player_ratings`/`lobby`/`game_type`/`uma`はどれも追加されていない） |
+| KyokuSchema | 1局1行、局サマリー | 二者和了時の情報欠損。リーチ順目が per-player でない（BRIEFING の要件未達） | `riichi_junme`は✅実装済み。ダブロン対応のlist化・`outcome_`prefix統一・`hora_deal_in_player`・`first_hora_junme`は❌未実装 |
+| HoraSchema | 1和了1行、役計算付き | 充実。`outcome_hora_yaku` の nullability 不整合のみ | `outcome_hora_yaku`のnullable修正・`hora_hand`/`wait_tiles`/`wait_type`は✅実装済み。`fuuro_count`/`fuuro_types`/`hora_junme`/`is_riichi_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count`は❌未実装 |
+| Dahai テーブル | `to_records.py` に実装済みだが Silver 未定義 | **要追加**。BRIEFING のリーチ分析の中核 | ❌未実装（`game_to_dahai_records()`は`to_records.py`に関数として存在するが、Dagsterの`@asset`としてSilverに昇格していない） |
+| Action テーブル | 同上 | **要追加**。逐次アクション分析の中核。サイズ大 | ✅実装済み（`actions`アセット。ただし`year=.../month=...`のdailyパーティションで、本レビューが提案していたmonthlyパーティションとは異なる） |
+| Kawa テーブル | 同上 | dahai と機能重複。**Silver には不要**（dahai で代替可能） | 推奨通り✅未追加（`KawaSchema`は存在しない。関数`game_to_kawa_records()`はあるがSilver化していない） |
+| パーティション | `source={source}/year={year}` | 大テーブルには月パーティション推奨 | `games`/`kyoku`/`hora`は✅monthlyパーティション化済み。`actions`はdailyパーティション（4.3節参照） |
 
 ---
 
@@ -42,15 +44,15 @@ class GamesSchema(pa.DataFrameModel):
 - `player_names` / `final_scores` / `final_ranks` を list で持つ設計は games が次元表として使いやすい
 - `room_id` を nullable にしているのは天鳳形式以外の game_id に配慮した良設計
 
-**改善点**:
+**改善点**（❌すべて未実装。現在の`GamesSchema`は本レビュー当時と同じ10フィールドのまま）:
 
-| 項目 | 現状 | 提案 | 備考 |
-|---|---|---|---|
-| `game_date` 型 | `str` (YYYYMMDD) | `pl.Date` | Polars の日付フィルタが使える。文字列のままでも Hive partition で year を切っているので実害は小さいが、Date 型推奨 |
-| 段位/R情報 | なし | `player_dans: list[str]`, `player_ratings: list[int]` | **要実装**。`GameResult` 側に段位情報があるか要確認。鳳凰卓分析で R 帯別の母数比較に必須 |
-| 卓種別 | なし | `lobby: str` (例: "houou") | room_id から派生可能だが、ファクトとして持つ方がクエリが楽 |
-| 対局長 | なし | `game_type: str` ("hanchan" / "tonpuu") | `--hanchan` 固定運用なら省略可だが、将来の三麻・東風で拡張性が必要 |
-| uma/rank point ルール | なし | `uma: list[int]` | 順位点。`final_scores` だけだと着順の重みが不明 |
+| 項目 | 現状 | 提案 | 備考 | 実装状況 |
+|---|---|---|---|---|
+| `game_date` 型 | `str` (YYYYMMDD) | `pl.Date` | Polars の日付フィルタが使える。文字列のままでも Hive partition で year を切っているので実害は小さいが、Date 型推奨 | ❌未実装（現在も`str`） |
+| 段位/R情報 | なし | `player_dans: list[str]`, `player_ratings: list[int]` | **要実装**。`GameResult` 側に段位情報があるか要確認。鳳凰卓分析で R 帯別の母数比較に必須 | ❌未実装 |
+| 卓種別 | なし | `lobby: str` (例: "houou") | room_id から派生可能だが、ファクトとして持つ方がクエリが楽 | ❌未実装 |
+| 対局長 | なし | `game_type: str` ("hanchan" / "tonpuu") | `--hanchan` 固定運用なら省略可だが、将来の三麻・東風で拡張性が必要 | ❌未実装 |
+| uma/rank point ルール | なし | `uma: list[int]` | 順位点。`final_scores` だけだと着順の重みが不明 | ❌未実装 |
 
 **nullability**: `room_id` の nullable は妥当。それ以外は原則非 null で正しい。
 
@@ -91,9 +93,9 @@ class KyokuSchema(pa.DataFrameModel):
 - `scores_before` / `scores_after` / `deltas` の3点セットは局次元分析の基本
 - `dora_markers` / `ura_dora_markers` を list で持つ設計は正しい
 
-**重大な問題点**:
+**重大な問題点**（①③④は❌未実装、②は✅実装済み）:
 
-#### ① 二者和了（ダブロン）時の情報欠損
+#### ① 二者和了（ダブロン）時の情報欠損 — ❌未実装
 
 `hora_tile`, `hora_is_ron` は `hora_list[0]` のみ参照（`to_records.py:37-38`）。ダブロン時に2人目の和了牌・ロン/ツモが失われる。
 
@@ -112,7 +114,7 @@ hora_is_ron_list: pl.List(pl.Bool) = pa.Field(nullable=False)  # 全和了者の
 hora_winners: pl.List(pl.Int64) = pa.Field(nullable=False)
 ```
 
-#### ② リーチ順目が per-player でない（BRIEFING の要件未達）
+#### ② リーチ順目が per-player でない（BRIEFING の要件未達） — ✅実装済み（`riichi_junme: pl.List(pl.Int64)` が追加されている）
 
 `BRIEFING.md:19-23` で「順目×待ち分析」に Silver が使えないと明記されている主因。
 
@@ -127,13 +129,13 @@ riichi_junme: pl.List(pl.Int64) = pa.Field(nullable=False)
 
 `to_records.py` 側は **要実装**（`KyokuResult` に `riichi_junme` があれば良いが、無ければ `game_to_kyoku_records` 内で events を走査して算出）。
 
-#### ③ 放銃者が kyoku に無い
+#### ③ 放銃者が kyoku に無い — ❌未実装
 
 `hora_winners` はあるが `target`（放銃者）がない。hora テーブルには `target` があるので、kyoku 単体でも「ダブロン時の放銃者」を取れると便利。
 
 **提案**: `hora_deal_in_player: int | None`（自摸和の場合 null、ダブロン時も単一の放銃者）を追加。**要実装**。
 
-#### ④ `outcome_*` 命名の不整合
+#### ④ `outcome_*` 命名の不整合 — ❌未実装（`KyokuSchema`の`hora_tile`/`hora_is_ron`/`hora_winners`は現在もprefixなし）
 
 HoraSchema は `outcome_hora_han` 等の `outcome_` prefix があるが、KyokuSchema には `hora_tile` 等に prefix がない。局アウトカムと局中イベント情報が混在している。
 
@@ -142,13 +144,13 @@ HoraSchema は `outcome_hora_han` 等の `outcome_` prefix があるが、KyokuS
 - `hora_is_ron` → `outcome_hora_is_ron`
 - `hora_winners` → `outcome_hora_winners`
 
-#### ⑤ その他の追加候補
+#### ⑤ その他の追加候補 — ❌すべて未実装
 
 | フィールド | 用途 | 実装状況 |
 |---|---|---|
-| `riichi_declared: list[bool]` | per-player リーチ有無（riichi_player_ids から導出可能だが bool list の方がクエリしやすい） | 要実装 |
-| `num_kan: list[int]` | per-player 暗槓/加槓数（num_kans は局合計） | 要実装 |
-| `first_hora_junme: int \| None` | 最初の和了があった順目 | 要実装 |
+| `riichi_declared: list[bool]` | per-player リーチ有無（riichi_player_ids から導出可能だが bool list の方がクエリしやすい） | ❌未実装 |
+| `num_kan: list[int]` | per-player 暗槓/加槓数（num_kans は局合計） | ❌未実装 |
+| `first_hora_junme: int \| None` | 最初の和了があった順目 | ❌未実装 |
 
 ---
 
@@ -183,7 +185,7 @@ class HoraSchema(pa.DataFrameModel):
 
 **問題点**:
 
-#### ① `outcome_hora_yaku` の nullability 不整合
+#### ① `outcome_hora_yaku` の nullability 不整合 — ✅実装済み（`nullable=False`に修正されている）
 
 `to_records.py:85` で `outcome_hora_yaku: list[str] = []`（空リスト）で初期化されているが、スキーマでは `nullable=True`。実装上は常に list で、null になるパスがない。
 
@@ -193,7 +195,7 @@ class HoraSchema(pa.DataFrameModel):
 outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=False)  # 空リスト可
 ```
 
-#### ② 和了者の手牌・待ち情報がない
+#### ② 和了者の手牌・待ち情報がない — 部分的に✅実装済み（`hora_hand`/`wait_tiles`/`wait_type`は追加された。`fuuro_types`/`fuuro_count`は❌未追加）
 
 `BRIEFING.md` の「順目×待ち分析」には、和了時の手牌（13枚+和了牌）と待ち形が必要。hora テーブルにはない。
 
@@ -210,7 +212,7 @@ wait_type: str = pa.Field(nullable=True)                       # "両面" / "嵌
 
 `/tmp/wait_core.py` が既にテスト済み（BRIEFING.md:46-53）なので、これを pipeline に組み込めば `wait_type` は実装可能。
 
-#### ③ 和了順目がない
+#### ③ 和了順目がない — ❌未実装
 
 順目別の和了分布分析に必要。
 
@@ -219,7 +221,7 @@ wait_type: str = pa.Field(nullable=True)                       # "両面" / "嵌
 hora_junme: int = pa.Field(ge=0, nullable=False)  # 要実装
 ```
 
-#### ④ リーチ和了（ツモアガリ/ロン）フラグがない
+#### ④ リーチ和了（ツモアガリ/ロン）フラグがない — ❌未実装
 
 `actor` がリーチ者だったかどうかを hora 単体では判定できない（kyoku の `riichi_player_ids` と join 必要）。
 
@@ -229,7 +231,7 @@ is_riichi_hora: bool = pa.Field(nullable=False)  # actor がリーチ中だっ�
 is_ipatsu: bool = pa.Field(nullable=False)      # 一発フラグ。要実装
 ```
 
-#### ⑤ `dora_count` 系がない
+#### ⑤ `dora_count` 系がない — ❌未実装
 
 `ura_dora`（裏ドラ表示牌）はあるが、実際のドラ数・裏ドラ数・赤ドラ数がない。
 
@@ -252,7 +254,7 @@ aka_count: int = pa.Field(ge=0, nullable=False)         # 赤五の枚数。要�
 | **ActionSchema** | 1アクション1行 | 大（games×~500イベント） | **追加** | 逐次分析の中核。reach/chi/pon/kan 全部入り |
 | KawaSchema | 1捨て牌1行 | 中（dahai と同等） | **不要** | dahai と機能重複。dahai の方が情報豊富なので kawa は Silver から外す |
 
-### 2.2 DahaiSchema（推奨: Silver 追加）
+### 2.2 DahaiSchema（推奨: Silver 追加） — ❌未実装（`pipeline/dagster_pipeline/silver_schema.py`に`DahaiSchema`は存在せず、`assets.py`にも`dahai`アセットはない。`game_to_dahai_records()`は`to_records.py`に関数として存在するのみ）
 
 `game_to_dahai_records` の出力を Silver に昇格。BRIEFING のリーチ後放銃確率分析の中核テーブル。
 
@@ -315,7 +317,7 @@ class DahaiSchema(pa.DataFrameModel):
 
 **注意**: `to_records.py` の `game_to_dahai_records` には `bakaze/kyoku/honba/oya/junme/dora_markers/scores/fuuro_*` 等が未出力。これらは `game_to_action_records` のロジックを参考に **要実装**。
 
-### 2.3 ActionSchema（推奨: Silver 追加）
+### 2.3 ActionSchema（推奨: Silver 追加） — ✅実装済み（`pipeline/dagster_pipeline/assets.py`の`actions`アセット。ただしdailyパーティションで、以下の提案のmonthlyパーティションとは異なる。詳細フィールドは概ねこの提案通りに実装されている）
 
 `game_to_action_records` の出力を Silver に昇格。最も情報密度が高いがサイズも最大。
 
@@ -389,7 +391,7 @@ class ActionSchema(pa.DataFrameModel):
 
 **注意**: `to_records.py` の `game_to_action_records` は既にほぼ全フィールド実装済み。スキーマ定義だけで Silver 昇格可能。
 
-### 2.4 KawaSchema（非推奨: Silver には追加しない）
+### 2.4 KawaSchema（非推奨: Silver には追加しない） — ✅推奨通り未実装（`KawaSchema`は現在も存在しない。`game_to_kawa_records()`は関数としてのみ存在）
 
 `game_to_kawa_records` の出力。捨て牌河専用テーブル。
 
@@ -413,38 +415,38 @@ class ActionSchema(pa.DataFrameModel):
 ## 3. 既存テーブルへの追加フィールド提案（まとめ）
 
 ### GamesSchema
-| フィールド | 型 | nullable | 実装状況 |
-|---|---|---|---|
-| `player_dans` | `list[str]` | False | 要実装（GameResult 拡張が必要） |
-| `player_ratings` | `list[int]` | False | 要実装（同上） |
-| `lobby` | `str` | False | 要実装（room_id から派生） |
-| `game_type` | `str` | False | 要実装（"hanchan" 固定なら省略可） |
-| `uma` | `list[int]` | False | 要実装 |
+| フィールド | 型 | nullable | 実装状況（当時） | 実装状況（現在） |
+|---|---|---|---|---|
+| `player_dans` | `list[str]` | False | 要実装（GameResult 拡張が必要） | ❌未実装 |
+| `player_ratings` | `list[int]` | False | 要実装（同上） | ❌未実装 |
+| `lobby` | `str` | False | 要実装（room_id から派生） | ❌未実装 |
+| `game_type` | `str` | False | 要実装（"hanchan" 固定なら省略可） | ❌未実装 |
+| `uma` | `list[int]` | False | 要実装 | ❌未実装 |
 
 ### KyokuSchema
-| フィールド | 型 | nullable | 実装状況 |
-|---|---|---|---|
-| `riichi_junme` | `list[int]` | False | **要実装**（BRIEFING 要件） |
-| `hora_tiles` | `list[str]` | False | 要実装（ダブロン対応。既存 `hora_tile` は削除） |
-| `hora_is_ron_list` | `list[bool]` | False | 要実装（同上） |
-| `hora_deal_in_player` | `int \| None` | True | 要実装 |
-| `first_hora_junme` | `int \| None` | True | 要実装 |
+| フィールド | 型 | nullable | 実装状況（当時） | 実装状況（現在） |
+|---|---|---|---|---|
+| `riichi_junme` | `list[int]` | False | **要実装**（BRIEFING 要件） | ✅実装済み |
+| `hora_tiles` | `list[str]` | False | 要実装（ダブロン対応。既存 `hora_tile` は削除） | ❌未実装（`hora_tile`は単数のまま残っている） |
+| `hora_is_ron_list` | `list[bool]` | False | 要実装（同上） | ❌未実装（`hora_is_ron`は単数のまま） |
+| `hora_deal_in_player` | `int \| None` | True | 要実装 | ❌未実装 |
+| `first_hora_junme` | `int \| None` | True | 要実装 | ❌未実装 |
 
 ### HoraSchema
-| フィールド | 型 | nullable | 実装状況 |
-|---|---|---|---|
-| `hora_hand` | `list[str]` | False | **要実装**（BRIEFING 要件） |
-| `fuuro_count` | `int` | False | 要実装 |
-| `fuuro_types` | `list[str]` | False | 要実装 |
-| `wait_tiles` | `list[str]` | False | 要実装（`/tmp/wait_core.py` 活用） |
-| `wait_type` | `str` | True | 要実装（同上） |
-| `hora_junme` | `int` | False | 要実装 |
-| `is_riichi_hora` | `bool` | False | 要実装 |
-| `is_ipatsu` | `bool` | False | 要実装 |
-| `dora_count` | `int` | False | 要実装 |
-| `ura_dora_count` | `int` | False | 要実装 |
-| `aka_count` | `int` | False | 要実装 |
-| `outcome_hora_yaku` | `list[str]` | False（修正） | 既存（nullable を False に変更のみ） |
+| フィールド | 型 | nullable | 実装状況（当時） | 実装状況（現在） |
+|---|---|---|---|---|
+| `hora_hand` | `list[str]` | False | **要実装**（BRIEFING 要件） | ✅実装済み |
+| `fuuro_count` | `int` | False | 要実装 | ❌未実装 |
+| `fuuro_types` | `list[str]` | False | 要実装 | ❌未実装 |
+| `wait_tiles` | `list[str]` | False | 要実装（`/tmp/wait_core.py` 活用） | ✅実装済み |
+| `wait_type` | `str` | True | 要実装（同上） | ✅実装済み |
+| `hora_junme` | `int` | False | 要実装 | ❌未実装 |
+| `is_riichi_hora` | `bool` | False | 要実装 | ❌未実装 |
+| `is_ipatsu` | `bool` | False | 要実装 | ❌未実装 |
+| `dora_count` | `int` | False | 要実装 | ❌未実装 |
+| `ura_dora_count` | `int` | False | 要実装 | ❌未実装 |
+| `aka_count` | `int` | False | 要実装 | ❌未実装 |
+| `outcome_hora_yaku` | `list[str]` | False（修正） | 既存（nullable を False に変更のみ） | ✅実装済み |
 
 ---
 
@@ -471,13 +473,13 @@ lake/silver/{table}/source={source}/year={year}/data.parquet
 
 #### テーブル別のパーティション戦略
 
-| テーブル | パーティション | 理由 |
-|---|---|---|
-| games | `source={source}/year={year}`（現状維持） | 1ゲーム1行、サイズ小。変更不要 |
-| kyoku | `source={source}/year={year}`（現状維持） | 1ゲーム約8行、サイズ小。変更不要 |
-| hora | `source={source}/year={year}`（現状維持） | 1ゲーム約1-2行、サイズ小。変更不要 |
-| **dahai** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。1パーティション数百MB |
-| **action** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。同上 |
+| テーブル | パーティション（提案） | 理由 | 実装状況（現在） |
+|---|---|---|---|
+| games | `source={source}/year={year}`（現状維持） | 1ゲーム1行、サイズ小。変更不要 | ✅ `source={source}/year={year}/month={month}` のmonthlyパーティションで実装（提案より細かい） |
+| kyoku | `source={source}/year={year}`（現状維持） | 1ゲーム約8行、サイズ小。変更不要 | ✅ 同上、monthlyパーティションで実装 |
+| hora | `source={source}/year={year}`（現状維持） | 1ゲーム約1-2行、サイズ小。変更不要 | ✅ 同上、monthlyパーティションで実装 |
+| **dahai** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。1パーティション数百MB | ❌テーブル自体が未実装（2.2節参照） |
+| **action** | `source={source}/year={year}/month={month}` | 月次 1-2GB を分割。同上 | ⚠️実装はmonthlyではなく**daily**パーティション（`pipeline/dagster_pipeline/partitions.py`の`daily_partitions`）。提案と異なる粒度で実装された |
 
 #### ファイル分割
 
@@ -492,30 +494,19 @@ lake/silver/dahai/source=tenhou/year=2026/month=01/
 
 Polars / PyArrow はディレクトリ単位で glob 読み込み可能。`_write_parquet` の `row_group_size=100_000` は現状維持で良いが、ファイル分割（`max_rows_per_file` 等）を追加。
 
-#### 追記方式の見直し
+#### 追記方式の見直し — ✅別の形で解決済み
 
-現状の read→concat→unique→write は冪等性はあるが大ファイルで遅い。
+`_write_parquet`（read→concat→unique→write）自体は`bronze_to_silver.py`と共に廃止された。現在の`ParquetIOManager`（`pipeline/dagster_pipeline/io_managers.py`）は、この提案の`_append_parquet`案とは異なる方式で同じ問題を解決している: パーティションキーごとに1ファイル（`{partition_key}.parquet`）を持ち、そのファイルを**単純に上書き**する。既存ファイルの読み込み・concatは行わないため、大ファイルほど追記が遅くなる問題もread-concat-writeのlost updateも構造的に発生しない。詳細は`doc/data-lake.md`の該当節を参照。
 
-**提案**: パーティション内でファイル単位の追記に変更。重複排除はバッチ単位で `unique(subset=KEY)` してから新ファイルを書き出す。既存ファイルとの重複は `repair` 相当の別コマンドで整理。
+#### 月パーティション導入時の注意 — ✅実装済み（`games`/`kyoku`/`hora`はmonthly、`actions`はdaily。`bronze_to_silver.py`は存在しない）
 
-```python
-# イメージ: _write_parquet を _append_parquet に変更
-def _append_parquet(df, partition_dir, unique_subset):
-    df = df.unique(subset=unique_subset, keep="last")
-    n_existing = len(list(partition_dir.glob("*.parquet")))
-    out = partition_dir / f"part-{n_existing:05d}.parquet"
-    df.write_parquet(out, compression="zstd", statistics=True, row_group_size=100_000)
-```
-
-#### 月パーティション導入時の注意
-
-- `bronze_to_silver.py` の `part = f"source={source}/year={yr}"` を `f"source={source}/year={yr}/month={mo:02d}"` に変更
-- 既存の year-only パーティションからのマイグレーションが必要（移行スクリプト要作成）
-- `month` 列をスキーマに追加するか、Hive partition column のみとするかは運用判断（Spark 互換性を考えると列として持たせる方が安全）
+当時の提案（`bronze_to_silver.py`のパス文字列を書き換える）はそのままでは当てはまらない。現在は`pipeline/dagster_pipeline/partitions.py`で`monthly_partitions`/`daily_partitions`を定義し、`month`列もスキーマに値として持たせている（`KyokuSchema.month`等）。
 
 ---
 
 ## 5. 最終スキーマ案（統合版）
+
+> **この統合案のうち実際に実装されたのは、1〜3節で個別に注記した項目（`KyokuSchema.riichi_junme`、`HoraSchema.hora_hand`/`wait_tiles`/`wait_type`/`outcome_hora_yaku`のnullable修正、`ActionSchema`本体）のみ。** `game_date`の`pl.Date`化、`GamesSchema`の段位/R/卓情報、`KyokuSchema`の`outcome_`prefix統一とダブロンlist化、`HoraSchema`の`fuuro_*`/`dora_count`系、`DahaiSchema`は以下のコード案のまま未実装。現在の実際のスキーマは`pipeline/dagster_pipeline/silver_schema.py`を参照。
 
 ```python
 from __future__ import annotations
@@ -711,47 +702,35 @@ class ActionSchema(pa.DataFrameModel):
 
 ## 6. 実装優先度
 
+実装状況（現在）を各項目に付記。
+
 ### Phase 1（BRIEFING のリーチ分析を Silver で完結させるために必要）
-1. **DahaiSchema 追加** — `game_to_dahai_records` に `bakaze/kyoku/honba/oya/junme/dora_markers/scores/fuuro_*/actor_in_riichi/outcome_*` を **要実装** して Silver 書き出し
-2. **HoraSchema に `hora_hand`, `wait_tiles`, `wait_type` 追加** — `/tmp/wait_core.py` を pipeline に組み込み
-3. **KyokuSchema に `riichi_junme` 追加** — `game_to_kyoku_records` 拡張
-4. **`outcome_hora_yaku` の nullable 修正**
+1. **DahaiSchema 追加** — `game_to_dahai_records` に `bakaze/kyoku/honba/oya/junme/dora_markers/scores/fuuro_*/actor_in_riichi/outcome_*` を **要実装** して Silver 書き出し — ❌未実装
+2. **HoraSchema に `hora_hand`, `wait_tiles`, `wait_type` 追加** — `/tmp/wait_core.py` を pipeline に組み込み — ✅実装済み（`wait_core.py`は`pipeline/dagster_pipeline/wait_core.py`に配置）
+3. **KyokuSchema に `riichi_junme` 追加** — `game_to_kyoku_records` 拡張 — ✅実装済み
+4. **`outcome_hora_yaku` の nullable 修正** — ✅実装済み
 
 ### Phase 2（分析基盤の拡充）
-5. ActionSchema 追加（`to_records.py` は実装済み、スキーマ定義と `bronze_to_silver.py` の書き出しのみ）
-6. HoraSchema に `dora_count/ura_dora_count/aka_count/hora_junme/is_riichi_hora/is_ipatsu` 追加
-7. GamesSchema に `player_dans/player_ratings/lobby/game_type/uma` 追加
+5. ActionSchema 追加（`to_records.py` は実装済み、スキーマ定義と書き出しのみ） — ✅実装済み（`pipeline/dagster_pipeline/assets.py`の`actions`アセット。ただし`bronze_to_silver.py`はもう存在せず、Dagsterアセット経由）
+6. HoraSchema に `dora_count/ura_dora_count/aka_count/hora_junme/is_riichi_hora/is_ipatsu` 追加 — ❌未実装
+7. GamesSchema に `player_dans/player_ratings/lobby/game_type/uma` 追加 — ❌未実装
 
 ### Phase 3（スケール対応）
-8. dahai/action テーブルの月パーティション導入
-9. `_write_parquet` をファイル分割追記方式に変更
-10. 既存 year-only パーティションからのマイグレーションスクリプト
+8. dahai/action テーブルの月パーティション導入 — ⚠️`actions`はdailyパーティションで実装（monthlyではない）。dahaiはテーブル自体が未実装
+9. `_write_parquet` をファイル分割追記方式に変更 — ✅別方式で解決済み（`ParquetIOManager`がパーティション単位の単純上書きを行うため、this提案のファイル分割追記は不要になった。4.3節参照）
+10. 既存 year-only パーティションからのマイグレーションスクリプト — `games`/`kyoku`/`hora`/`actions`は現在すべてmonth粒度のパーティションを持つ実装で新規に始まっているため、本件のマイグレーションは不要になったとみられる（未確認）
 
 ---
 
 ## 7.その他の指摘事項
 
-### 7.1 `bronze_to_silver.py` の3テーブルしか書き出していない問題
+### 7.1 書き出されていないテーブルがある問題 — 部分的に解決
 
-`bronze_to_silver.py:16` で `game_to_hora_records, game_to_kyoku_records` のみ import。`game_to_dahai_records`, `game_to_action_records`, `game_to_kawa_records` は未 import。
+`bronze_to_silver.py`は廃止され、現在は`pipeline/dagster_pipeline/assets.py`が`games`/`kyoku`/`hora`/`actions`の4アセットを定義している（`to_records.py`から`game_to_action_records`/`game_to_hora_records`/`game_to_kyoku_records`をimport）。`game_to_dahai_records`と`game_to_kawa_records`は`to_records.py`に関数としては存在するが、`assets.py`にはimportされておらず、Silverアセット化されていない（= dahai/kawaテーブルは依然未実装。2.2/2.4節参照）。
 
-Phase 1-2 で dahai/action を Silver に追加する際、以下の修正が必要:
+### 7.2 `RED_FIVE_MAP` の正規化 — 実装箇所が変わった
 
-```python
-# bronze_to_silver.py
-from to_records import (
-    game_to_action_records,
-    game_to_dahai_records,
-    game_to_hora_records,
-    game_to_kyoku_records,
-)
-```
-
-`_process_file` の戻り値も拡張が必要（現在は game/kyoku/hora の3要素タプル）。
-
-### 7.2 `RED_FIVE_MAP` の正規化
-
-`bronze_to_silver.py:19` で `5mr → 0m` 等の正規化を実施。これは Silver 書き出し前なので、新テーブル（dahai/action）にも自動適用される。ただし `tehai_before` / `tehai_after` / `actor_tehai` 等の list カラムも `_normalize_df_tiles` で処理されるので問題なし。
+`bronze_to_silver.py`ではなく`pipeline/dagster_pipeline/assets.py`の`_normalize_df_tiles()`で`RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}`による正規化を実施している（`doc/data-lake.md`・`doc/pipeline.md`で確認済み）。対象カラムは明示的なリスト（`_TILE_COLS`）で管理されており、`tehai_before`/`tehai_after`/`actor_tehai`等のList(String)カラムにも対応済み。dahai/kawaアセットが将来実装された場合も、この`_TILE_COLS`に該当カラムを追加すれば同じ正規化処理が適用される設計になっている。
 
 ### 7.3 `game_id` 依存の派生列
 

@@ -111,28 +111,27 @@ ALTER TABLE logs ADD COLUMN parquet_path TEXT; -- Analytics層のパス
 - 入力: tenhou.net/6 JSON形式（`crates/mjlog2json-core/` でXMLをJSONに変換）
 - 出力: MJAI JSON Lines
 - タイル表記の差異:
-  - 天鳳形式: `5m`, `0m`（赤五）
-  - MJAI形式（tenhou-to-mjaiの出力）: `5m`, `0m`（同じ）
-  - mjai-tsの表記: `5mr`（赤五）— テキスト出力時は変換が必要
+  - MJAI形式（tenhou-to-mjaiの出力。mjai-pyの入力）: `5mr`, `5pr`, `5sr`（赤五）
+  - mjai-tsの表記: `0m`, `0p`, `0s`（赤五）
+  - Silver では `0m` 系に正規化する（`pipeline/dagster_pipeline/assets.py` の `RED_FIVE_MAP`）。詳細は [`data-lake.md`](./data-lake.md) の「タイル正規化」を参照
 
 ## パイプライン優先度ロードマップ
 
-| 優先度 | レイヤー | タスク | 工数目安 |
+| 優先度 | レイヤー | タスク | 状態 |
 |---|---|---|---|
-| — | Silver | `pipeline/bronze_to_silver.py` 実装（バリデーション + Parquet変換） | **完了**（2026-08-04） |
-| **P0** | Silver | `actions` テーブル追加（`silver_schema.py` にスキーマ定義 + `bronze_to_silver.py` から書き出し） | 1日 |
-| **P0** | Silver | `KyokuSchema` に `riichi_junme` 追加（リーチ後放銃分析のブロッカー解消） | 0.5日 |
-| **P0** | Silver | `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加（`/tmp/wait_core.py` をパイプライン組み込み） | 0.5日 |
-| P1 | Silver | `dahai` テーブル追加（`actions` より軽量・手牌付き打牌分析向け） | 1日 |
-| P1 | Silver | `HoraSchema` に `hora_junme`/`is_riichi_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count` 追加 | 0.5日 |
-| P1 | Silver | `KyokuSchema` の `hora_tile`/`hora_is_ron` をダブロン対応の list 形式に変更（`outcome_` prefix への統一も） | 0.5日 |
-| P2 | Silver | `game_date: str` → `pl.Date` 型への移行（全テーブル） | 0.5日 |
-| P2 | Silver | `outcome_hora_yaku: nullable=True` → `nullable=False` 修正（空リスト統一） | 即時 |
-| P2 | Silver | `actions`/`dahai` テーブルの月パーティション導入（全期間化の前提） | 0.5日 |
-| 高 | Bronze | Bronze パーティション化スクリプト（zip → lake/bronze/） | 0.5日 |
-| 中 | Silver | 日付単位のParquet分割（`data-YYYYMMDD.parquet`）への移行 | 0.5日 |
-| 低 | cache | シャンテン数キャッシュ生成（riichienv または mjai-ts 連携） | 1〜2日 |
-| 低 | Bronze | 重複排除の自動化 | 0.5日 |
+| — | Silver | Bronze→Silver 変換（バリデーション + Parquet変換、Dagster `@asset` ベース） | **完了**（`pipeline/dagster_pipeline/`。当初の `bronze_to_silver.py` は廃止） |
+| — | Silver | `actions` テーブル追加 | **完了**（2026-08-25） |
+| — | Silver | `KyokuSchema` に `riichi_junme` 追加 | **完了**（2026-08-25） |
+| — | Silver | `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加 | **完了**（2026-08-26） |
+| — | Silver | `games`/`kyoku`/`hora` の monthly パーティション化 | **完了**（2026-08-28） |
+| P1 | Silver | `dahai` テーブル追加（`actions` より軽量・手牌付き打牌分析向け） | 未着手（`game_to_dahai_records()` は実装済み、Silver 昇格が未着手） |
+| P1 | Silver | `HoraSchema` に `is_riichi_hora`/`is_ipatsu`/`dora_count`/`ura_dora_count`/`aka_count` 追加 | 未着手 |
+| P1 | Silver | `KyokuSchema` の `hora_tile`/`hora_is_ron` をダブロン対応の list 形式に変更 | 未着手（`hora` テーブル分離で実質解消済みの可能性あり。要確認） |
+| P2 | Silver | `game_date: str` → `pl.Date` 型への移行（全テーブル） | 未着手 |
+| P2 | Silver | `outcome_hora_yaku: nullable=True` → `nullable=False` 修正 | 未着手 |
+| 高 | Bronze | Bronze パーティション化スクリプト（zip → lake/bronze/） | 未着手 |
+| 低 | cache | シャンテン数キャッシュ生成（riichienv または mjai-ts 連携） | 未着手 |
+| 低 | Bronze | 重複排除の自動化 | 未着手 |
 
 ### スキーマ改善の背景
 
@@ -156,7 +155,7 @@ ALTER TABLE logs ADD COLUMN parquet_path TEXT; -- Analytics層のパス
 
 詳細なスキーマ案（統合版）は `doc/silver_schema_review.md` を参照（2026-08-17 作成）。
 
-日付単位のParquet分割は、天鳳全期間（約250万対局）へ拡張する前に必要。理由は `data-lake.md` の「Silver Parquet 書き込みの制約と注意点」を参照。
+`games`/`kyoku`/`hora` の monthly パーティション化・`actions` の daily パーティション化は完了済み（2026-08-28）。Dagster の IO Manager がパーティションごとに個別ファイルを書き出すため、`data-lake.md` の「Silver Parquet 書き込みの制約と注意点」にある read-concat-write 方式の制約（旧 `bronze_to_silver.py` 時代の挙動）は現行パイプラインには当てはまらない。
 
 Gold レイヤーは現時点では実装しない。理由は `data-lake.md` の「Goldレイヤーを作らない理由」セクションを参照。
 
@@ -167,43 +166,17 @@ Gold レイヤーは現時点では実装しない。理由は `data-lake.md` �
 2026-08-17 のアーキテクチャレビュー（Codex / Claude / OpenCode）を受けた拡張作業の変更範囲を記録する。
 詳細なスキーマ案は `doc/silver_schema_review.md`、作業チケットは `doc/TODO.md` を参照。
 
-#### P0-A: `actions` テーブル追加
+#### P0-A: `actions` テーブル追加 — 完了（2026-08-25）
 
-**mjai-py 変更: 不要。pipeline 変更のみ。**
+`game_to_action_records()` は `pipeline/dagster_pipeline/to_records.py` に実装済み。`ActionSchema` は `pipeline/dagster_pipeline/silver_schema.py`、書き出しは `pipeline/dagster_pipeline/assets.py` の `actions` アセットが担う。
 
-`game_to_action_records()` は `pipeline/to_records.py` に実装済み。スキーマ定義と書き出し追加のみ。
+#### P0-B: `KyokuSchema` に `riichi_junme` 追加 — 完了（2026-08-25）
 
-| ファイル | 変更内容 |
-|---|---|
-| `pipeline/silver_schema.py` | `ActionSchema` クラスを追加 |
-| `pipeline/bronze_to_silver.py` | `_process_file()` 戻り値に `action_records` 追加。`run()` に `_write_parquet` 呼び出し追加。`game_to_action_records` に `source/game_date/year` 付与 |
+`mjai-py/src/mjai/state/kyoku_state.py`（`RiichiPlayerInfo.junme`）・`processor/models.py`（`KyokuResult.riichi_junme`）・`processor/process_game.py` の3段階を通し、`pipeline/dagster_pipeline/to_records.py` / `silver_schema.py`（`KyokuSchema.riichi_junme: pl.List(pl.Int64)`）まで反映済み。
 
-#### P0-B: `KyokuSchema` に `riichi_junme` 追加
+#### P0-C: `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加 — 完了（2026-08-26）
 
-**mjai-py 変更: 必要（3ファイル）。**
-
-`KyokuState.riichi_players`（`RiichiPlayerInfo`）にリーチ宣言時の `junme` が記録されていない。`reach_accepted` 受信時に `self.junme` を詰めるだけで解決するが、モデル・プロセッサ・エクスポーターの3段階を通す必要がある。
-
-| ファイル | 変更内容 |
-|---|---|
-| `mjai-py/src/mjai/state/kyoku_state.py` | `RiichiPlayerInfo` に `junme: int` 追加。`handle()` の `ReachAccepted` 処理で `junme=self.junme` を渡す |
-| `mjai-py/src/mjai/processor/models.py` | `KyokuResult` に `riichi_junme: list[int]` フィールド追加 |
-| `mjai-py/src/mjai/processor/process_game.py` | `kyoku_results.append()` 時に `riichi_junme=[rp.junme for rp in ks.riichi_players]` を追加 |
-| `pipeline/to_records.py` | `game_to_kyoku_records()` で `riichi_junme` を出力 |
-| `pipeline/silver_schema.py` | `KyokuSchema` に `riichi_junme: pl.List(pl.Int64)` 追加 |
-| `mjai-py/tests/` | `KyokuResult.riichi_junme` の値を確認するテストを追加 |
-
-#### P0-C: `HoraSchema` に `hora_hand`/`wait_tiles`/`wait_type` 追加
-
-**mjai-py 変更: 不要。pipeline 変更のみ。**
-
-`game_to_hora_records()` はすでに `events` を受け取って `build_hora_contexts()` を走査している。同じ流れで `GameState` を追跡して `hora` イベント時の手牌スナップショットを取れる。待ち形計算は `/tmp/wait_core.py`（テスト済み）を pipeline に正式配置して呼ぶ。
-
-| ファイル | 変更内容 |
-|---|---|
-| `pipeline/wait_core.py`（新規） | `/tmp/wait_core.py` を pipeline/ に正式移動 |
-| `pipeline/to_records.py` | `game_to_hora_records()` を events 走査ベースに拡張。`hora` イベント時に `TehaiState` スナップショットから `hora_hand` を取得。`wait_core.waits()`/`classify_wait()` を呼んで `wait_tiles`/`wait_type` を追加 |
-| `pipeline/silver_schema.py` | `HoraSchema` に 3 フィールド追加 |
+`pipeline/dagster_pipeline/wait_core.py` に待ち形計算を実装し、`to_records.py` の `game_to_hora_records()` から呼び出す。`HoraSchema`（`pipeline/dagster_pipeline/silver_schema.py`）に3フィールド追加済み。
 
 ### スクリプト配置方針
 
@@ -213,14 +186,19 @@ Gold レイヤーは現時点では実装しない。理由は `data-lake.md` �
 
 ```
 TsumoLake/
-├── mjai-py/                    # パーサー・変換ロジック（ライブラリ）
-├── pipeline/                   # Bronze→Silver 変換スクリプト群
-│   ├── bronze_to_silver.py     # メインの変換スクリプト
-│   └── silver_schema.py        # Pandera DataFrameModel 定義
+├── mjai-py/                              # パーサー・変換ロジック（ライブラリ）
+├── pipeline/                             # Bronze→Silver 変換（Dagster, パッケージ名 dagster_pipeline）
+│   └── dagster_pipeline/
+│       ├── assets.py                     # games/kyoku/hora/actions の @asset 定義
+│       ├── to_records.py                 # mjai-py の状態 → list[dict] 変換
+│       ├── silver_schema.py              # Pandera DataFrameModel 定義
+│       ├── io_managers.py                # Parquet 書き出し（パーティションごとに個別ファイル）
+│       ├── partitions.py                 # daily/monthly パーティション定義
+│       └── wait_core.py                  # 待ち形計算
 ├── lake/
-│   ├── bronze/                 # 生データ（削除・変更しない）
-│   ├── silver/                 # 変換済み Parquet
-│   ├── quarantine/             # バリデーション失敗行
-│   └── cache/                  # 計算コストが高い派生値（必要になったら）
+│   ├── bronze/                           # 生データ（削除・変更しない）
+│   ├── silver/                           # 変換済み Parquet
+│   ├── quarantine/                       # バリデーション失敗行
+│   └── cache/                            # 計算コストが高い派生値（必要になったら）
 └── doc/
 ```

@@ -130,11 +130,13 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 
 ## 4. 実装プラン
 
-`mjai-py` に `mjai.yaku` サブモジュールを追加し、`riichienv` をオプショナル依存にする。
+`mjai-py` に `mjai.yaku` サブモジュールを追加し、`riichienv` をオプショナル依存にする計画だった。
+
+> **実装後の実態との差異**: `mjai-py/pyproject.toml` では `riichienv` は結局 `[project.optional-dependencies]` ではなく通常の `dependencies`（必須）として入っており、オプショナル化はされていない。`tests/yaku/test_yaku.py` は `pytest.importorskip("riichienv")` で未インストール時をスキップする前提のままなので、設計意図とパッケージ定義が不一致になっている（詳細: [`doc/mjai-py/yaku-interface-contract.md`](./mjai-py/yaku-interface-contract.md)）。
 
 ```
 mjai-py/
-├── pyproject.toml                    # [project.optional-dependencies] yaku = ["riichienv>=0.4.8"]
+├── pyproject.toml                    # 計画: [project.optional-dependencies] yaku = ["riichienv>=0.4.8"]（実際は未実施、通常依存のまま）
 └── src/mjai/yaku/
     ├── __init__.py                   # public: evaluate_hora()
     ├── tiles136.py                   # Step 1: 表記変換 + TilePool
@@ -259,11 +261,11 @@ def evaluate_hora(hand_136, melds, win_tile_136, dora_136, ura_136, cond) -> Win
 
 `kyoku` テーブルに `han` / `fu` / `yaku` / `hora_points` を足す方針は取らない。**ダブルロンで2値になる**ため、`kyoku`（1局1行）には収まらない。
 
-- 和了粒度の新テーブル `lake/silver/hora/source=*/year=*/data.parquet` を作る（`game_to_hora_records()` の出力 + 役情報）
+- 和了粒度の新テーブル `lake/silver/hora/source=tenhou/year=*/month=*/` を作る（`game_to_hora_records()` の出力 + 役情報）。**実装済み**: Dagsterの `hora` アセット（`pipeline/dagster_pipeline/assets.py`、monthlyパーティション）
 - `kyoku` とは `(game_id, bakaze, kyoku, honba)` で JOIN する
 - 重複排除キーは `(game_id, bakaze, kyoku, honba, actor)`
 
-`riichienv` はオプショナル依存なので、未インストール環境では役カラムが全 null になるだけで `bronze_to_silver.py` は動く、という縮退設計にする。
+役カラムが埋まらない場合の縮退設計は実際には「`riichienv` がオプショナル依存だから」ではなく（`mjai-py/pyproject.toml` では必須依存のまま）、`pipeline/dagster_pipeline/to_records.py` の `_yaku_available` フラグによる機能検出。import に失敗した場合だけ役カラムが全 `null` になり、それ以外のカラムは正常に出力される。`bronze_to_silver.py` は存在しない（Dagsterの `@asset` に置き換わった）。
 
 ---
 
@@ -397,13 +399,13 @@ elif ev["type"] == "reach_accepted":
 
 | 順  | 作業                                                                             | 状態                           |
 | --- | -------------------------------------------------------------------------------- | ------------------------------ |
-| 1   | `riichienv` を optional dependency に追加（`uv add --optional yaku riichienv`）  | ✅ 完了                        |
+| 1   | `riichienv` を optional dependency に追加（`uv add --optional yaku riichienv`）  | ❌ 実態は通常依存のまま（`mjai-py/pyproject.toml`） |
 | 2   | `mjai/yaku/tiles136.py`（`TilePool` + 表記変換）                                 | ✅ 完了                        |
 | 3   | `KyokuState._last_pai` を `kakan` でも更新（槍槓の和了牌）                       | ✅ 完了                        |
 | 4   | `mjai/yaku/conditions.py`（海底/河底の嶺上補正・槍槓判定。他は既存フラグを流用） | ✅ 完了                        |
 | 5   | `mjai/yaku/evaluate.py`（`HandEvaluator` 呼び出し + 役満丸め + 裏ドラゲート）    | ✅ 完了（9X cycling 補正含む） |
 | 6   | `tests/test_yaku.py`（実ログ3,000件で一致率 ≥99.7%）                             | ✅ 完了・PASS                  |
 | 7   | `to_records.py` に `outcome_hora_*` を追加（`outcome_hora_verified` を忘れない） | ✅ 完了                        |
-| 8   | `pipeline/bronze_to_silver.py` に `hora` テーブルを追加                          | 未実装                         |
+| 8   | `hora` テーブルをSilverに追加                                                    | ✅ 完了（Dagsterの `hora` アセット、`pipeline/dagster_pipeline/assets.py`） |
 
-1〜7 が完了。8 は `bronze_to_silver.py` で `game_to_hora_records()` を呼び出して hora Parquet を書き出す実装が残っている。
+2〜8 は完了。1（optional dependency化）だけはパッケージ定義に反映されていない（上記「実装プラン」節参照）。

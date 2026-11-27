@@ -12,7 +12,7 @@ flowchart TD
         TH["天鳳 tenhou.net\n鳳凰卓ログ（XML）"]
     end
 
-    subgraph SCRAPER["tenhou-scraper（Rust）"]
+    subgraph SCRAPER["tenhou-scraper（外部プロジェクト, Rust）"]
         FETCH["fetch — 日別ログID収集"]
         DOWNLOAD["download — XML取得"]
         CONVERT["convert — MJAI変換\n（convlog クレート）"]
@@ -21,10 +21,10 @@ flowchart TD
     end
 
     subgraph BRONZE["Bronze   lake/bronze/   ← 削除・変更しない"]
-        B_FILES["{game_id}.mjson\ngzip 圧縮済み"]
+        B_FILES["{game_id}.mjson"]
     end
 
-    subgraph PIPELINE["pipeline/bronze_to_silver.py（Python + mjai-py）"]
+    subgraph PIPELINE["pipeline/dagster_pipeline（Dagster assets, mjai-py利用）"]
         VALIDATE["① Pydantic v2\n行バリデーション"]
         NORMALIZE["② タイル表記正規化\n5mr → 0m など"]
         PANDERA["③ Pandera\nDataFrame スキーマ検証"]
@@ -33,15 +33,14 @@ flowchart TD
     QUARANTINE[("lake/quarantine/\n検証失敗行を退避")]
 
     subgraph SILVER["Silver   lake/silver/   — Hive パーティション Parquet"]
-        S_GAMES["games/\n対局粒度"]
-        S_KYOKU["kyoku/\n局粒度"]
-        S_HORA["hora/\n和了粒度"]
-        S_EVENTS["events/\nイベント粒度\n大容量・必要時のみ"]
+        S_GAMES["games/\n対局粒度（monthly）"]
+        S_KYOKU["kyoku/\n局粒度（monthly）"]
+        S_HORA["hora/\n和了粒度（monthly, mjai.yaku連携）"]
+        S_ACTIONS["actions/\n行動粒度（daily）"]
     end
 
     subgraph ANALYSIS["分析"]
-        JUPYTER["JupyterLab\nPolars / DuckDB\n都度集計"]
-        MJAITS["mjai-py（Python）\nシャンテン数・有効牌計算"]
+        JUPYTER["JupyterLab\nPolars\n都度集計"]
         CACHE[("lake/cache/\n計算コストが高い\n派生値のみ保存")]
     end
 
@@ -56,60 +55,12 @@ flowchart TD
     VALIDATE -->|"失敗行"| QUARANTINE
     VALIDATE -->|"正常行"| NORMALIZE
     NORMALIZE --> PANDERA
-    PANDERA --> S_GAMES & S_KYOKU & S_HORA
-    PANDERA -.->|"必要時のみ"| S_EVENTS
+    PANDERA --> S_GAMES & S_KYOKU & S_HORA & S_ACTIONS
 
-    S_GAMES & S_KYOKU & S_HORA --> JUPYTER
-    JUPYTER -.->|"高コスト計算"| MJAITS
-    MJAITS -.-> CACHE
+    S_GAMES & S_KYOKU & S_HORA & S_ACTIONS --> JUPYTER
+    JUPYTER -.->|"高コスト計算のみ"| CACHE
     CACHE -.-> JUPYTER
 ```
-
-### Dagster ベースの全体像（別バージョン）
-
-運用側の見通しを重視して、データソースから分析までを「Asset / Op / Job」として見えるようにした簡略版です。細かい変換ロジックや個別イベントは省略しています。
-
-```mermaid
-flowchart TD
-    subgraph SOURCE["Data sources"]
-        T["Tenhou XML logs"]
-    end
-
-    subgraph DAGSTER["Dagster orchestration"]
-        F["fetch"]
-        D["download"]
-        C["convert to MJAI"]
-        B["bronze assets"]
-        V["validate / quarantine"]
-        S["bronze_to_silver"]
-        A["silver analysis assets"]
-    end
-
-    subgraph LAKE["Lake storage"]
-        BR["lake/bronze/"]
-        SR["lake/silver/"]
-        CA["lake/cache/"]
-    end
-
-    subgraph OUT["Consumers"]
-        J["Jupyter / Polars / DuckDB"]
-        P["analysis / reporting"]
-    end
-
-    T --> F
-    F --> D --> C --> B
-    B --> BR
-    BR --> V
-    V --> S
-    S --> SR
-    SR --> A
-    A --> J
-    J --> P
-    A --> CA
-    CA --> J
-```
-
-この図では、Dagster が「どの依存関係でどこからどこへ流れるか」を見せることを重視しています。実装の細部を詰め込まず、全体像の把握とジョブ分割のイメージを伝える用途に向いています。
 
 ## MJAIフォーマット
 
@@ -133,11 +84,15 @@ flowchart TD
 
 ## ドキュメント
 
-| ドキュメント                                       | 内容                                      |
-| -------------------------------------------------- | ----------------------------------------- |
-| [`doc/pipeline.md`](./doc/pipeline.md)             | 変換パイプラインの詳細と必要な追加実装    |
-| [`doc/data-lake.md`](./doc/data-lake.md)           | データレイクのストレージ設計              |
-| [`doc/analysis-guide.md`](./doc/analysis-guide.md) | JupyterLab + Polarsによる分析手順と注意点 |
+| ドキュメント                                                             | 内容                                                  |
+| ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| [`doc/pipeline.md`](./doc/pipeline.md)                                   | 変換パイプラインの詳細と必要な追加実装                |
+| [`doc/data-lake.md`](./doc/data-lake.md)                                 | データレイクのストレージ設計                          |
+| [`doc/analysis-guide.md`](./doc/analysis-guide.md)                       | JupyterLab + Polarsによる分析手順と注意点             |
+| [`doc/operations.md`](./doc/operations.md)                               | 運用手順（コマンド集・トラブルシューティング）        |
+| [`doc/TODO.md`](./doc/TODO.md)                                           | 次にやる作業の一覧                                    |
+| [`doc/yaku-recalculation.md`](./doc/yaku-recalculation.md)               | 役・翻・符の再計算（RiichiEnv連携）の設計・実測精度   |
+| [`doc/mjai-py/yaku-interface-contract.md`](./doc/mjai-py/yaku-interface-contract.md) | `mjai.yaku` モジュールのAPIリファレンス  |
 
 ## 既存のデータセット
 

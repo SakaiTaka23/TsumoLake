@@ -32,12 +32,13 @@ TsumoLake/
 
 - MJAIフォーマット（`.mjson`）のパーサー、イベント駆動のゲーム状態管理、`process_game()` による対局処理
 - `mjai.yaku`: `riichienv` 連携による和了の役・翻・符の再計算
+- `mjai.shanten`: `riichienv` 連携によるシャンテン数・有効牌（理論枚数・見え枚数）の計算
 - 詳細は `mjai-py/README.md` を参照
 
 ### `pipeline/`（Dagster, Python パッケージ名 `dagster_pipeline`）
 
 - Bronze（天鳳MJSON）→ Silver（Parquet）の変換を Dagster アセットとして実装
-- アセット: `games` / `kyoku` / `hora` / `kawa`（monthly パーティション） / `actions`（daily パーティション）。アセットキーは `silver/<name>`
+- アセット: `games` / `kyoku` / `hora` / `kawa` / `shanten`（monthly パーティション） / `actions`（daily パーティション）。アセットキーは `silver/<name>`
 - 起動: `cd pipeline && uv run dagster dev -m dagster_pipeline`
 
 ### `analysis/`
@@ -53,7 +54,7 @@ TsumoLake/
         ↓
   pipeline/dagster_pipeline（Pydanticバリデーション → タイル表記正規化 → Pandera検証）
         ↓
-  Parquet（games / kyoku / hora / actions / kawa）← Silverレイヤー
+  Parquet（games / kyoku / hora / actions / kawa / shanten）← Silverレイヤー
         ↓
   JupyterLab + Polars で分析
 ```
@@ -87,8 +88,8 @@ TsumoLake/
 ```bash
 cd pipeline
 uv run dagster dev -m dagster_pipeline   # ローカルUIで各パーティションをマテリアライズ
-# もしくはCLIで直接マテリアライズ（games/kyoku/hora/kawa は monthly で月初日キー、actions は daily パーティション）:
-uv run dagster asset materialize -m dagster_pipeline --select silver/games,silver/kyoku,silver/hora,silver/kawa --partition 2026-01-01
+# もしくはCLIで直接マテリアライズ（games/kyoku/hora/kawa/shanten は monthly で月初日キー、actions は daily パーティション）:
+uv run dagster asset materialize -m dagster_pipeline --select silver/games,silver/kyoku,silver/hora,silver/kawa,silver/shanten --partition 2026-01-01
 uv run dagster asset materialize -m dagster_pipeline --select silver/actions --partition 2026-01-01
 ```
 

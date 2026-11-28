@@ -43,8 +43,9 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
 
 以下のような重い計算が必要になったときだけ、`lake/cache/` にParquetとして保存すれば十分:
 
-- mjai-ts（Node.js）を呼び出すシャンテン数・有効牌計算（全局処理で数時間）
 - 毎回待ちたくない定番クエリのキャッシュ
+
+シャンテン数・有効牌は当初 mjai-ts（Node.js）を呼ぶ重い計算として cache の候補にしていたが、`riichienv`（Rust 実装、mjai-py の既存依存）で 1 打牌あたり約 0.16 ms で計算できるため、Silver の `shanten` テーブルとして Dagster パイプラインで生成している。
 
 「Gold」という名前を使わず `lake/cache/` と呼ぶことで、「分析の起点となる正規化済みテーブル（Silver）」と「再計算コスト削減のためのキャッシュ」の違いを明確にする。
 
@@ -67,7 +68,7 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
 ┌───────────────────────────────────────────────────────────────────┐
 │  Silver  lake/silver/                                              │
 │  Parquet化・タイル表記統一済み。分析の主な起点。                   │
-│  games / kyoku / hora / actions / kawa の5テーブル（Hive）         │
+│  games / kyoku / hora / actions / kawa / shanten の6テーブル       │
 │  pipeline/dagster_pipeline の game_to_*_records() を使って生成     │
 └───────────────────────────────────────────────────────────────────┘
                              │ JupyterLab + Polars / DuckDB で都度集計
@@ -76,7 +77,7 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
           ┌──────────────────────────────────────┐
           │  cache  lake/cache/                   │
           │  再計算コストが高い派生値のみ保存      │
-          │  例: シャンテン数（mjai-ts呼び出し）   │
+          │  例: 定番クエリの集計結果              │
           │  ※ 必要になってから作る               │
           └──────────────────────────────────────┘
 ```
@@ -85,9 +86,7 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
 
 Goldレイヤーは設けない（理由は上述）。計算コストが高い派生値のみ `lake/cache/` にParquetとして保存する。
 
-現時点で想定されるキャッシュ対象:
-
-- シャンテン数推移（mjai-ts呼び出しが必要なため全局処理に時間がかかる）
+現時点で `lake/cache/` に置いているのは、分析ノートブックが Bronze から作った中間テーブル（`riichi` / `haipai_first_discard` など）のみ。パイプラインが生成する cache テーブルはない。
 
 ---
 
@@ -110,11 +109,12 @@ lake/
 │   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
 │   ├── actions/                      # ✓ 行動粒度（daily）
 │   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet
-│   └── kawa/                         # ✓ 河牌粒度（monthly）
+│   ├── kawa/                         # ✓ 河牌粒度（monthly）
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
+│   └── shanten/                      # ✓ 打牌ごとのシャンテン数・有効牌（monthly）
 │       └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
 │
-├── cache/                            # △ 未実装（必要になったら作る）
-│   └── shanten/year=YYYY/data.parquet
+├── cache/                            # △ パイプライン管理外（ノートブックの中間テーブル置き場）
 │
 └── quarantine/                       # ✓ バリデーション失敗（ファイル単位）
     └── tenhou/YYYY/{game_id}.bad-json.jsonl    # JSON構文不正行のみ退避
@@ -185,7 +185,7 @@ def open_mjson(path):
 
 ## Silver レイヤー
 
-**目的**: Bronzeを分析しやすいParquetに変換。タイル表記を統一する。mjai-tsによる計算値は含まない。
+**目的**: Bronzeを分析しやすいParquetに変換。タイル表記を統一する。`riichienv` による再計算値（`hora` の翻数、`shanten` のシャンテン数・有効牌）も含む。
 
 ### Silver のパーティション構造
 
@@ -198,10 +198,11 @@ Silver は全テーブル共通で Hive パーティション `source=tenhou/yea
 | `kyoku`   | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`    | monthly |
 | `hora`    | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` | monthly |
 | `kawa`    | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` | monthly |
+| `shanten` | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` | monthly |
 
 ファイル名は Dagster のパーティションキーそのもの（`ParquetIOManager` が `{partition_key}.parquet` で書き出す）。monthly パーティションのキーは月初日の `YYYY-MM-01` 形式で、`YYYY-MM` ではない。
 
-`actions` だけ daily なのは行動粒度の行数が大きく（約5M行/年）、月単位ファイルにすると1ファイルが重くなりすぎるため。games/kyoku/hora/kawa は月単位でも十分に軽い（kawa は打牌数ぶんの行数になるが、手牌などの重いカラムを持たない）。
+`actions` だけ daily なのは行動粒度の行数が大きく（約5M行/年）、月単位ファイルにすると1ファイルが重くなりすぎるため。games/kyoku/hora/kawa/shanten は月単位でも十分に軽い（kawa / shanten は打牌数ぶんの行数になるが、手牌などの重いカラムを持たない）。
 
 ```python
 import polars as pl
@@ -401,6 +402,58 @@ ron_discards = (
 )
 ```
 
+### `shanten/` テーブル — 打牌ごとのシャンテン数・有効牌
+
+パス: `lake/silver/shanten/source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`（monthly）
+
+重複排除キー（`ShantenSchema.Config.unique`）: `(game_id, kyoku_seq, player_id, discard_seq)`。`kawa` と同じキー・同じ `event_seq` 採番なので、`kawa` と 1 対 1 で JOIN できる。
+
+`pipeline/dagster_pipeline/to_records.py` の `game_to_shanten_records(result, events, game_id)` で生成し、`ShantenSchema` で検証して `shanten` Dagster アセットとして書き出す。シャンテン数・有効牌の計算は `mjai-py` の `mjai.shanten`（`riichienv.calculate_shanten` のラッパー）が担う。1行 = 打牌1枚。
+
+| カラム                                      | 型                      | 説明                                                                                         |
+| ------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
+| `game_id` / `source` / `game_date` / `year` |                         | `games` と同じ                                                                               |
+| `month`                                     | Int64                   | パーティションキー（1〜12）                                                                  |
+| `kyoku_seq` / `bakaze` / `kyoku` / `honba`  |                         | `kawa` と同じ                                                                                |
+| `player_id` / `discard_seq` / `event_seq`   | Int64                   | `kawa` と同じ                                                                                |
+| `tile`                                      | String                  | 実際に切った牌（正規化済み）                                                                 |
+| `is_riichi_discard`                         | Boolean                 | リーチ宣言打牌か                                                                             |
+| `in_riichi`                                 | Boolean                 | リーチ後の打牌か（宣言打牌は `False`）。`True` の行は選択の余地がない                        |
+| `shanten_haipai`                            | Int64                   | 配牌 13 枚のシャンテン数。その局・そのプレイヤーの全行に同じ値が入る                         |
+| `shanten_before`                            | Int64                   | 打牌前（ツモ後・鳴き後の 3n+2 枚）のシャンテン数。最善の打牌をしたときの打牌後シャンテン数と同じ |
+| `shanten_after`                             | Int64                   | 実際の打牌後（3n+1 枚）のシャンテン数。`> shanten_before` ならシャンテン戻し                 |
+| `ukeire_tiles`                              | List[String]            | 打牌後の有効牌（引くとシャンテン数が下がる牌。赤なし表記）                                   |
+| `ukeire_kinds`                              | Int64                   | 有効牌の種類数                                                                               |
+| `ukeire_count`                              | Int64                   | 有効牌の**理論枚数**（4 − 打牌前の自分の手牌の枚数、の合計）                                 |
+| `ukeire_count_visible`                      | Int64                   | 有効牌の**見え枚数**（4 − 見えている枚数、の合計）                                           |
+| `best_ukeire_count`                         | Int64 (nullable)        | シャンテン数を保つ打牌の中で最大の理論枚数。`in_riichi` の行は `null`                        |
+| `best_ukeire_count_visible`                 | Int64 (nullable)        | 同じ候補の中で最大の見え枚数（理論枚数が最大の打牌とは限らない）                             |
+| `best_ukeire_discards`                      | List[String] (nullable) | 理論枚数が `best_ukeire_count` になる打牌（赤なし表記）                                      |
+
+**定義の詳細**
+
+- シャンテン数は通常形・七対子・国士無双の最小値（副露がある手では七対子・国士は考慮されない）。和了形は `-1`、聴牌は `0`
+- 有効牌の判定には、自分の手で4枚使っている牌（5枚目）を含めない
+- **理論枚数**は、切った牌を含む打牌前の 3n+2 枚を使用済みとして数える（天鳳の牌理と同じ）。副露・他家の河は考慮しない
+- **見え枚数**は、自分の打牌前の手牌 + 全員の河（鳴かれた牌は1回だけ）+ 全員の副露で晒した牌（暗槓・加槓を含む）+ ドラ表示牌（カンドラ含む）を使用済みとして数える。その打牌の時点で見えていた牌が対象
+- `best_*` の候補は「シャンテン数を保つ打牌」。チー・ポン直後は食い替え禁止牌（現物・筋。天鳳ルール）を候補から除く
+- 赤五は通常の五と同じ種類として数える
+
+**典型的な使い方**: 「受け入れ的にはこちらが最善だが別の牌を選んだ」打牌の抽出
+
+```python
+sh = pl.scan_parquet("lake/silver/shanten/**/*.parquet", hive_partitioning=True)
+not_best = sh.filter(
+    ~pl.col("in_riichi")
+    & (pl.col("shanten_after") == pl.col("shanten_before"))
+    & (pl.col("ukeire_count") < pl.col("best_ukeire_count"))
+).collect()
+```
+
+配牌シャンテン数で局を絞る場合は `discard_seq == 0` の行を使うと、局×プレイヤーで1行になる（その局で一度も打牌しなかったプレイヤーは行がない）。
+
+計算コスト: 実測で約 0.16 ms/打牌（Bronze の読み込み・パースを除く）。月 60 万打牌程度なら 1〜2 分。
+
 ### `hora/` テーブル — 和了粒度
 
 パス: `lake/silver/hora/source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`（monthly）
@@ -517,7 +570,7 @@ df.write_parquet(
 
 旧 `bronze_to_silver.py` はテーブルごとに1つの Parquet ファイル（`source=*/year=*/data.parquet`）を持ち、追記のたびに「既存ファイルを読み込む → 新規行と `pl.concat` → 重複排除キーで `unique(keep="last")` → ファイル全体を書き直す」という read-concat-write 方式を取っていた。これは原子的でないため、複数プロセスが同じパーティションに同時書き込みすると後発プロセスが先発プロセスの成果を消す（lost update）。2026-08-04 にこれが実際に発生し、**130件の対局データが消失**した（`--limit` を使った分割実行が原因。消えたデータは `processed_ids.txt` には「処理済み」として残ったため、サイレントな欠損になった）。
 
-現在の `pipeline/dagster_pipeline/io_managers.py`（`ParquetIOManager`）は、**パーティション（日次 `actions` / 月次 `games`・`kyoku`・`hora`・`kawa`）ごとに別ファイル**を書き、そのパーティションを単純に上書きする。既存ファイルを読み込んで結合することがないため、read-concat-write 特有の lost update は原理的に起きない。並行実行時の安全性は Dagster 側のランコンカレンシー制御に委ねられている（詳細未検証。複数パーティションを同時に materialize する場合は Dagster のドキュメントを確認すること）。
+現在の `pipeline/dagster_pipeline/io_managers.py`（`ParquetIOManager`）は、**パーティション（日次 `actions` / 月次 `games`・`kyoku`・`hora`・`kawa`・`shanten`）ごとに別ファイル**を書き、そのパーティションを単純に上書きする。既存ファイルを読み込んで結合することがないため、read-concat-write 特有の lost update は原理的に起きない。並行実行時の安全性は Dagster 側のランコンカレンシー制御に委ねられている（詳細未検証。複数パーティションを同時に materialize する場合は Dagster のドキュメントを確認すること）。
 
 重複排除は現状 `ActionSchema.Config.unique = ["game_id", "kyoku_seq", "event_seq"]`（Pandera レベルの一意性検証）のみが明示的に実装されている。他テーブルの重複排除キーの設計意図は以下（Pandera での強制はまだ無い）。
 
@@ -528,6 +581,7 @@ df.write_parquet(
 | `hora`    | `(game_id, bakaze, kyoku, honba, actor)` | ダブロン時も actor が異なるので衝突しない              |
 | `actions` | `(game_id, kyoku_seq, event_seq)`        | 局内イベント通し番号で一意（Pandera で強制済み）       |
 | `kawa`    | `(game_id, kyoku_seq, player_id, discard_seq)` | プレイヤーごとの打牌連番で一意（Pandera で強制済み） |
+| `shanten` | `(game_id, kyoku_seq, player_id, discard_seq)` | `kawa` と同じ（Pandera で強制済み） |
 
 **`kyoku` で `bakaze` を省いてはならない。** `(game_id, kyoku, honba)` だと東1局・南1局・西1局が同じキーになって衝突する（旧パイプラインの実データ検証で129,179行が89,321行まで潰れ、約4万行が消失することを確認済み）。
 
@@ -539,11 +593,10 @@ df.write_parquet(
 | ----------------------------------------------- | ----------------------------------------------- | ---------------------------- |
 | tenhou.net → Bronze                             | `tenhou-scraper` (Rust, 外部プロジェクト)       | 実装済み                     |
 | Bronze → Silver（バリデーション + Parquet変換） | `pipeline/dagster_pipeline`（Dagster アセット） | 実装済み                     |
-| Silver → cache `shanten`                        | `pipeline/compute_shanten.py` + mjai-ts         | **未実装（必要になったら）** |
 
 ### `pipeline/dagster_pipeline` の実装方針
 
-- `games` / `kyoku` / `hora` / `actions` / `kawa` の各 `@asset`（`pipeline/dagster_pipeline/assets.py`）が `mjai-py` の `parse_mjson_lines()` / `process_game()` を呼び出し、その結果を同じ `pipeline/` 内の `to_records.py` の `game_to_*_records()` でレコード化する
+- `games` / `kyoku` / `hora` / `actions` / `kawa` / `shanten` の各 `@asset`（`pipeline/dagster_pipeline/assets.py`）が `mjai-py` の `parse_mjson_lines()` / `process_game()` を呼び出し、その結果を同じ `pipeline/` 内の `to_records.py` の `game_to_*_records()` でレコード化する
 - Pydantic によるBronze行バリデーション → quarantine退避（`TSUMOLAKE_QUARANTINE_ROOT`）
 - Polarsで `pl.DataFrame(records)` → タイル表記を `0m` 系に正規化（`RED_FIVE_MAP`） → Pandera検証（`silver_schema.py`） → `write_parquet()`
 - `ParquetIOManager`（`pipeline/dagster_pipeline/io_managers.py`）がHiveパーティション形式（`source=tenhou/year=YYYY/month=MM/`）でパーティションごとに1ファイル書き出し
@@ -560,4 +613,5 @@ df.write_parquet(
 | Silver   | `kyoku`                | 〜2500万行 | 数百MB           |
 | Silver   | `hora`                 | 〜11万行   | 数十MB           |
 | Silver   | `actions`              | 約5M行/年  | 500MB〜1GB/年    |
-| cache    | `shanten` etc.         | 必要分のみ | —                |
+| Silver   | `kawa`                 | 約700万行/年（推定） | —      |
+| Silver   | `shanten`              | 約700万行/年（推定、`kawa` と同数） | — |

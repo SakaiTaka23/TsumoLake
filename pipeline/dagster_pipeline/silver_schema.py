@@ -154,3 +154,35 @@ class KawaSchema(pa.DataFrameModel):
     class Config:
         coerce = True
         unique = ["game_id", "kyoku_seq", "player_id", "discard_seq"]
+
+
+class ShantenSchema(pa.DataFrameModel):
+    game_id: str = pa.Field(nullable=False)
+    source: str = pa.Field(nullable=False)
+    game_date: str = pa.Field(nullable=False)
+    year: int = pa.Field(nullable=False)
+    month: int = pa.Field(ge=1, le=12, nullable=False)
+    kyoku_seq: int = pa.Field(ge=0, nullable=False)
+    bakaze: str = pa.Field(nullable=False)
+    kyoku: int = pa.Field(ge=1, nullable=False)
+    honba: int = pa.Field(ge=0, nullable=False)
+    player_id: int = pa.Field(ge=0, le=3, nullable=False)
+    discard_seq: int = pa.Field(ge=0, nullable=False)
+    event_seq: int = pa.Field(ge=0, nullable=False)
+    tile: str = pa.Field(nullable=False)
+    is_riichi_discard: bool = pa.Field(nullable=False)
+    in_riichi: bool = pa.Field(nullable=False)
+    shanten_haipai: int = pa.Field(ge=0, le=6, nullable=False)
+    shanten_before: int = pa.Field(ge=-1, le=6, nullable=False)
+    shanten_after: int = pa.Field(ge=0, le=6, nullable=False)
+    ukeire_tiles: pl.List(pl.String) = pa.Field(nullable=False)
+    ukeire_kinds: int = pa.Field(ge=0, le=34, nullable=False)
+    ukeire_count: int = pa.Field(ge=0, le=136, nullable=False)
+    ukeire_count_visible: int = pa.Field(ge=0, le=136, nullable=False)
+    best_ukeire_count: int = pa.Field(ge=0, le=136, nullable=True)
+    best_ukeire_count_visible: int = pa.Field(ge=0, le=136, nullable=True)
+    best_ukeire_discards: pl.List(pl.String) = pa.Field(nullable=True)
+
+    class Config:
+        coerce = True
+        unique = ["game_id", "kyoku_seq", "player_id", "discard_seq"]

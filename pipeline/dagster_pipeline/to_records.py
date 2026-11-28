@@ -3,6 +3,16 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from mjai.shanten import (
+    KIND_TILES,
+    NUM_KINDS,
+    evaluate_discards,
+    kuikae_forbidden,
+    shanten_counts,
+    tile_kind,
+    to_counts,
+    ukeire_counts,
+)
 from mjai.state.game_state import GameState
 from mjai.state.tehai_state import sort_hand
 
@@ -683,6 +693,140 @@ def game_to_kawa_records(
             }
             kawa_bufs[actor].append(kawa_row)
             discard_seqs[actor] += 1
+
+        state.handle(event)
+        event_seq += 1
+
+    return records
+
+
+def game_to_shanten_records(
+    _result: GameResult,
+    events: list[Event],
+    game_id: str = "",
+) -> list[dict[str, Any]]:
+    """打牌 1 枚 = 1 行のシャンテン数・有効牌レコードを返す。
+
+    行のキーは ``game_to_kawa_records`` と同じ ``(game_id, kyoku_seq, player_id, discard_seq)``
+    （``event_seq`` も同じ採番）で、kawa と 1 対 1 で JOIN できる。
+
+    - ``shanten_before``: 打牌前（ツモ後・鳴き後の 3n+2 枚）。最善打牌後のシャンテン数と同じ
+    - ``shanten_after`` / ``ukeire_*``: 実際の打牌後（3n+1 枚）
+    - 理論枚数（``ukeire_count``）は 4 − 打牌前の自分の手牌（天鳳の牌理と同じ）
+    - 見え枚数（``*_visible``）は 4 − (自分の打牌前の手牌 + 全員の河・副露 + ドラ表示牌)
+    - ``best_*``: シャンテン数を落とさない打牌の中で理論枚数が最大のもの。チー・ポン直後は
+      食い替え禁止牌を候補から除く。リーチ後の打牌（宣言牌を除く）は選択の余地がないので null
+    - ``shanten_haipai``: 配牌 13 枚のシャンテン数（その局のそのプレイヤーの全行に同じ値）
+    """
+    records: list[dict[str, Any]] = []
+    kyoku_seq = -1
+    state: GameState | None = None
+    kyoku_key: dict[str, Any] = {}
+    event_seq = 0
+    discard_seqs = [0, 0, 0, 0]
+    haipai_shanten = [0, 0, 0, 0]
+    riichi_pending = [False] * 4
+    in_riichi = [False] * 4
+    forbidden: list[set[int]] = [set() for _ in range(4)]
+    # 全員から見えている牌（河・副露・ドラ表示牌）。各自の手牌は打牌時に足す
+    visible = [0] * NUM_KINDS
+
+    for event in events:
+        if event.type in ("start_game", "end_game"):
+            continue
+
+        if event.type == "start_kyoku":
+            kyoku_seq += 1
+            state = GameState(event)
+            kyoku_key = {"bakaze": event.bakaze, "kyoku": event.kyoku, "honba": event.honba}
+            event_seq = 0
+            discard_seqs = [0, 0, 0, 0]
+            haipai_shanten = [shanten_counts(to_counts(t)) for t in event.tehais]
+            riichi_pending = [False] * 4
+            in_riichi = [False] * 4
+            forbidden = [set() for _ in range(4)]
+            visible = [0] * NUM_KINDS
+            visible[tile_kind(event.dora_marker)] += 1
+            continue
+
+        if event.type == "end_kyoku":
+            state = None
+            continue
+
+        if state is None:
+            continue
+
+        if event.type == "reach":
+            riichi_pending[event.actor] = True
+
+        elif event.type == "dora":
+            visible[tile_kind(event.dora_marker)] += 1
+
+        elif event.type in ("chi", "pon", "daiminkan", "ankan"):
+            for t in event.consumed:
+                visible[tile_kind(t)] += 1
+            if event.type in ("chi", "pon"):
+                forbidden[event.actor] = kuikae_forbidden(event.pai, event.consumed, event.type)
+
+        elif event.type == "kakan":
+            visible[tile_kind(event.pai)] += 1
+
+        elif event.type == "dahai":
+            actor = event.actor
+            hand = state.tehai_state.get()[actor]
+            before = to_counts(
+                list(hand.tehai) + ([hand.tsumo] if hand.tsumo is not None else [])
+            )
+            seen_visible = [v + h for v, h in zip(visible, before, strict=True)]
+            shanten_before = shanten_counts(before)
+            actual_kind = tile_kind(event.pai)
+            after = list(before)
+            after[actual_kind] -= 1
+            actual = ukeire_counts(after, before, seen_visible)
+
+            is_riichi_discard = riichi_pending[actor]
+            best_count: int | None = None
+            best_count_visible: int | None = None
+            best_discards: list[str] | None = None
+            if not in_riichi[actor]:
+                # シャンテン数を保つ打牌のみ評価（食い替え禁止牌は除く。全て禁止なら制限なし）
+                keep = evaluate_discards(
+                    before, seen_visible, forbidden[actor], keep_shanten_only=True
+                ) or evaluate_discards(before, seen_visible, keep_shanten_only=True)
+                best_count = max(e.ukeire.count for e in keep)
+                best_count_visible = max(e.ukeire.count_visible or 0 for e in keep)
+                best_discards = [KIND_TILES[e.kind] for e in keep if e.ukeire.count == best_count]
+
+            records.append(
+                {
+                    "game_id": game_id,
+                    "kyoku_seq": kyoku_seq,
+                    **kyoku_key,
+                    "player_id": actor,
+                    "discard_seq": discard_seqs[actor],
+                    "event_seq": event_seq,
+                    "tile": event.pai,
+                    "is_riichi_discard": is_riichi_discard,
+                    "in_riichi": in_riichi[actor],
+                    "shanten_haipai": haipai_shanten[actor],
+                    "shanten_before": shanten_before,
+                    "shanten_after": actual.shanten,
+                    "ukeire_tiles": actual.tiles,
+                    "ukeire_kinds": len(actual.kinds),
+                    "ukeire_count": actual.count,
+                    "ukeire_count_visible": actual.count_visible,
+                    "best_ukeire_count": best_count,
+                    "best_ukeire_count_visible": best_count_visible,
+                    "best_ukeire_discards": best_discards,
+                }
+            )
+
+            visible[tile_kind(event.pai)] += 1
+            discard_seqs[actor] += 1
+            forbidden[actor] = set()
+            if is_riichi_discard:
+                riichi_pending[actor] = False
+                in_riichi[actor] = True
 
         state.handle(event)
         event_seq += 1

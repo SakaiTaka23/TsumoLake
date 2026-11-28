@@ -10,12 +10,20 @@ import polars as pl
 from dagster import AssetExecutionContext, asset
 
 from .partitions import daily_partitions, monthly_partitions
-from .silver_schema import ActionSchema, GamesSchema, HoraSchema, KawaSchema, KyokuSchema
+from .silver_schema import (
+    ActionSchema,
+    GamesSchema,
+    HoraSchema,
+    KawaSchema,
+    KyokuSchema,
+    ShantenSchema,
+)
 from .to_records import (
     game_to_action_records,
     game_to_hora_records,
     game_to_kawa_records,
     game_to_kyoku_records,
+    game_to_shanten_records,
 )
 
 RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
@@ -323,4 +331,46 @@ def kawa(context: AssetExecutionContext) -> pl.DataFrame:
     return df
 
 
-silver_assets = [games, kyoku, hora, actions, kawa]
+@asset(
+    partitions_def=monthly_partitions,
+    key_prefix="silver",
+    io_manager_key="parquet_io_manager",
+    group_name="silver",
+)
+def shanten(context: AssetExecutionContext) -> pl.DataFrame:
+    """打牌ごとのシャンテン数・有効牌。キーは kawa と同じ。"""
+    year_str, month_str = context.partition_key[:7].split("-")
+    _, last_day = calendar.monthrange(int(year_str), int(month_str))
+    rows = []
+    for day in range(1, last_day + 1):
+        date_str = f"{year_str}{month_str}{day:02d}"
+        for game_id, game_date, year, month, result, events in _load_bronze_files(
+            date_str, context
+        ):
+            try:
+                recs = game_to_shanten_records(result, events, game_id=game_id)
+            except ValueError:
+                # 手牌枚数の不整合など。対局単位でスキップして他の対局は書き出す
+                context.log.error(f"shanten: {game_id} — 計算失敗\n{traceback.format_exc()}")
+                continue
+            for rec in recs:
+                rec["source"] = "tenhou"
+                rec["game_date"] = game_date
+                rec["year"] = year
+                rec["month"] = month
+            rows.extend(recs)
+    if not rows:
+        return pl.DataFrame()
+    df_raw = _normalize_df_tiles(_rows_to_df(rows))
+    key = ["game_id", "kyoku_seq", "player_id", "discard_seq"]
+    before = df_raw.height
+    df_deduped = df_raw.unique(subset=key, maintain_order=True)
+    if df_deduped.height < before:
+        removed = before - df_deduped.height
+        context.log.warning(f"shanten: {removed} 重複行を除去 ({before} → {df_deduped.height})")
+    df = ShantenSchema.validate(df_deduped, lazy=True)
+    context.log.info(f"shanten: {df.height} 行")
+    return df
+
+
+silver_assets = [games, kyoku, hora, actions, kawa, shanten]

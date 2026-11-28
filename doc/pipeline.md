@@ -52,7 +52,7 @@ TsumoLake/
 ├── mjai-py/                              # パーサー・変換ロジック（ライブラリ）
 ├── pipeline/                             # Bronze→Silver 変換（Dagster, パッケージ名 dagster_pipeline）
 │   └── dagster_pipeline/
-│       ├── assets.py                     # games/kyoku/hora/actions の @asset 定義
+│       ├── assets.py                     # games/kyoku/hora/actions/kawa/shanten の @asset 定義
 │       ├── to_records.py                 # mjai-py の状態 → list[dict] 変換
 │       ├── silver_schema.py              # Pandera DataFrameModel 定義
 │       ├── io_managers.py                # Parquet 書き出し（パーティションごとに個別ファイル）
@@ -62,6 +62,6 @@ TsumoLake/
 │   ├── bronze/                           # 生データ（削除・変更しない）
 │   ├── silver/                           # 変換済み Parquet
 │   ├── quarantine/                       # バリデーション失敗行
-│   └── cache/                            # 計算コストが高い派生値（必要になったら）
+│   └── cache/                            # ノートブックの中間テーブル（パイプライン管理外）
 └── doc/
 ```

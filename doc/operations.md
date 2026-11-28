@@ -74,7 +74,7 @@ cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake/pipeline
 uv run dagster dev -m dagster_pipeline
 ```
 
-ブラウザで Dagster UI（webserver + daemon）が立ち上がる。アセット（`games` / `kyoku` / `hora` / `actions` / `kawa`）をパーティション単位でマテリアライズできる。
+ブラウザで Dagster UI（webserver + daemon）が立ち上がる。アセット（`games` / `kyoku` / `hora` / `actions` / `kawa` / `shanten`）をパーティション単位でマテリアライズできる。
 
 | アセット  | パーティション粒度 | パーティションキー形式 |
 | --------- | ------------------- | ------------------------ |
@@ -83,6 +83,7 @@ uv run dagster dev -m dagster_pipeline
 | `kyoku`   | monthly              | `YYYY-MM-01`（月初日）    |
 | `hora`    | monthly              | `YYYY-MM-01`（月初日）    |
 | `kawa`    | monthly              | `YYYY-MM-01`（月初日）    |
+| `shanten` | monthly              | `YYYY-MM-01`（月初日）    |
 
 パーティションの開始日は2026-01-01（`pipeline/dagster_pipeline/partitions.py`）。
 
@@ -97,6 +98,7 @@ uv run dagster asset materialize -m dagster_pipeline --select silver/games --par
 
 ```bash
 uv run dagster asset materialize -m dagster_pipeline --select silver/kawa --partition 2026-01-01
+uv run dagster asset materialize -m dagster_pipeline --select silver/shanten --partition 2026-01-01
 ```
 
 パスは環境変数で上書きできる（デフォルトはすべてリポジトリルートの `lake/` 配下）。
@@ -210,7 +212,7 @@ uv run --group analysis jupyter nbconvert --clear-output --inplace analysis/*.ip
 | ----------------------------- | ------------ | ------------------------------------ | -------------------------------------------------------------------------- |
 | **Polars + Silver Parquet**   | Silver       | 局・対局粒度の集計・分析（主な起点） | Dagster パイプラインでのアセット生成が前提                                |
 | **Polars + Bronze MJSON直接** | Bronze       | 探索・スキーマ開発・小サンプル確認   | 毎回全スキャン、遅い                                                       |
-| **Polars + cache Parquet**    | cache        | シャンテン数など再計算コストが高い値 | 設計はあるが未実装（計算方法も未定）                                       |
+| **Polars + cache Parquet**    | cache        | ノートブックで作った重い中間テーブル | パイプライン管理外。シャンテン数は Silver の `shanten` テーブルを使う      |
 
 **推奨**: Silver Parquetを Polars で分析するのが基本。探索段階は Bronze の MJSON で小サンプルを試す。**Gold レイヤーは設けない**方針（詳細は [`data-lake.md`](./data-lake.md) の「Goldレイヤーを作らない理由」）。
 

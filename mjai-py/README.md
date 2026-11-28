@@ -8,6 +8,7 @@
 - イベント駆動のゲーム状態管理（手牌・河・ドラ・スコア・局情報）
 - `process_game()` による対局全体の一括処理 → 局ごとの収支・和了情報・最終順位
 - `mjai.yaku`（`riichienv` 連携）による和了の役・翻・符の再計算
+- `mjai.shanten`（`riichienv` 連携）によるシャンテン数・有効牌の計算
 
 ## インストール
 
@@ -15,7 +16,7 @@
 uv add mjai-py
 ```
 
-`riichienv`（役計算）は `pyproject.toml` 上は通常の依存として必須インストールされる。
+`riichienv`（役計算・シャンテン数計算）は `pyproject.toml` 上は通常の依存として必須インストールされる。
 
 ## API
 
@@ -40,6 +41,18 @@ MJSON（JSON Lines）のテキストをパースし、Pydantic でバリデー�
 `evaluate_hora()` の結果が対局ログの実際の点数変動（`deltas`）と厳密一致するかを判定する。
 
 API詳細・導出ルールは [`doc/mjai-py/yaku-interface-contract.md`](../doc/mjai-py/yaku-interface-contract.md)、実測精度・非対応ケースは [`doc/yaku-recalculation.md`](../doc/yaku-recalculation.md) を参照。
+
+### `mjai.shanten`
+
+手牌は MJAI 表記（`5mr` / `0m` の赤五も可）か、34 種ごとの枚数配列（`to_counts()` で変換）で渡す。副露がある手（10 / 7 / 4 / 1 枚とその +1 枚）もそのまま渡せる。不正な枚数は `ValueError`（`riichienv` の panic は起こさない）。
+
+| 関数 | 説明 |
+|---|---|
+| `shanten(tiles) -> int` | シャンテン数（-1=和了、0=聴牌）。3n+2 枚なら最善の1枚を切ったときの値 |
+| `ukeire(tiles) -> Ukeire` | 3n+1 枚の有効牌（`tiles` / `kinds` / `count`=理論枚数） |
+| `ukeire_counts(counts, seen=None, seen_visible=None) -> Ukeire` | 使用済み枚数を指定して有効牌を数える。`seen_visible` を渡すと `count_visible`（見え枚数）も計算 |
+| `evaluate_discards(counts, seen_visible=None, forbidden=(), keep_shanten_only=False)` | 3n+2 枚の手で、切れる牌ごとの打牌後シャンテン数・有効牌 |
+| `kuikae_forbidden(pai, consumed, call_type) -> set[int]` | チー・ポン直後に切れない牌の種類（天鳳ルール） |
 
 ## 主要な戻り値のフィールド
 
@@ -96,8 +109,9 @@ src/mjai/
 │   ├── score_state.py / kyoku_state.py / tehai_state.py
 │   ├── dora_state.py / kawa_state.py / game_state.py
 ├── types/        # Pydantic によるイベント型定義
-└── yaku/         # riichienv 連携の役・翻・符再計算
-    ├── tiles136.py / conditions.py / evaluate.py
+├── yaku/         # riichienv 連携の役・翻・符再計算
+│   ├── tiles136.py / conditions.py / evaluate.py
+└── shanten.py    # riichienv 連携のシャンテン数・有効牌計算
 ```
 
 ## 開発

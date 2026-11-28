@@ -129,3 +129,28 @@ class ActionSchema(pa.DataFrameModel):
     class Config:
         coerce = True
         unique = ["game_id", "kyoku_seq", "event_seq"]
+
+
+class KawaSchema(pa.DataFrameModel):
+    game_id: str = pa.Field(nullable=False)
+    source: str = pa.Field(nullable=False)
+    game_date: str = pa.Field(nullable=False)
+    year: int = pa.Field(nullable=False)
+    month: int = pa.Field(ge=1, le=12, nullable=False)
+    kyoku_seq: int = pa.Field(ge=0, nullable=False)
+    bakaze: str = pa.Field(nullable=False)
+    kyoku: int = pa.Field(ge=1, nullable=False)
+    honba: int = pa.Field(ge=0, nullable=False)
+    player_id: int = pa.Field(ge=0, le=3, nullable=False)
+    discard_seq: int = pa.Field(ge=0, nullable=False)
+    tile: str = pa.Field(nullable=False)
+    event_seq: int = pa.Field(ge=0, nullable=False)
+    tsumogiri: bool = pa.Field(nullable=False)
+    is_riichi_discard: bool = pa.Field(nullable=False)
+    was_called: bool = pa.Field(nullable=False)
+    called_by: int = pa.Field(ge=0, le=3, nullable=True)
+    call_type: str = pa.Field(isin=["chi", "pon", "daiminkan"], nullable=True)
+
+    class Config:
+        coerce = True
+        unique = ["game_id", "kyoku_seq", "player_id", "discard_seq"]

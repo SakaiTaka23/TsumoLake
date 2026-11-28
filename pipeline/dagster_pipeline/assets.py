@@ -10,8 +10,13 @@ import polars as pl
 from dagster import AssetExecutionContext, asset
 
 from .partitions import daily_partitions, monthly_partitions
-from .silver_schema import ActionSchema, GamesSchema, HoraSchema, KyokuSchema
-from .to_records import game_to_action_records, game_to_hora_records, game_to_kyoku_records
+from .silver_schema import ActionSchema, GamesSchema, HoraSchema, KawaSchema, KyokuSchema
+from .to_records import (
+    game_to_action_records,
+    game_to_hora_records,
+    game_to_kawa_records,
+    game_to_kyoku_records,
+)
 
 RED_FIVE_MAP = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
 
@@ -25,7 +30,8 @@ _TILE_COLS: frozenset[str] = frozenset(
         "pai",
         "consumed",
         "actor_tehai",
-        # game_to_dahai_records / game_to_kawa_records 用（将来アセット化時に備えて）
+        # 以下3列は game_to_dahai_records 用（将来のアセット化に備えて）
+        # tile は kawa 用
         "tehai_before",
         "tehai_after",
         "tsumo_tile",
@@ -272,4 +278,40 @@ def actions(context: AssetExecutionContext) -> pl.DataFrame:
     return df
 
 
-silver_assets = [games, kyoku, hora, actions]
+@asset(
+    partitions_def=monthly_partitions,
+    key_prefix="silver",
+    io_manager_key="parquet_io_manager",
+    group_name="silver",
+)
+def kawa(context: AssetExecutionContext) -> pl.DataFrame:
+    year_str, month_str = context.partition_key[:7].split("-")
+    _, last_day = calendar.monthrange(int(year_str), int(month_str))
+    rows = []
+    for day in range(1, last_day + 1):
+        date_str = f"{year_str}{month_str}{day:02d}"
+        for game_id, game_date, year, month, result, events in _load_bronze_files(
+            date_str, context
+        ):
+            recs = game_to_kawa_records(result, events, game_id=game_id)
+            for rec in recs:
+                rec["source"] = "tenhou"
+                rec["game_date"] = game_date
+                rec["year"] = year
+                rec["month"] = month
+            rows.extend(recs)
+    if not rows:
+        return pl.DataFrame()
+    df_raw = _normalize_df_tiles(pl.DataFrame(rows, infer_schema_length=None))
+    key = ["game_id", "kyoku_seq", "player_id", "discard_seq"]
+    before = df_raw.height
+    df_deduped = df_raw.unique(subset=key, maintain_order=True)
+    if df_deduped.height < before:
+        removed = before - df_deduped.height
+        context.log.warning(f"kawa: {removed} 重複行を除去 ({before} → {df_deduped.height})")
+    df = KawaSchema.validate(df_deduped, lazy=True)
+    context.log.info(f"kawa: {df.height} 行")
+    return df
+
+
+silver_assets = [games, kyoku, hora, actions, kawa]

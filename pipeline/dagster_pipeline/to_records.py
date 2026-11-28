@@ -590,14 +590,24 @@ def game_to_action_records(
     return records
 
 
+_KAWA_CALL_TYPES: frozenset[str] = frozenset({"chi", "pon", "daiminkan"})
+
+
 def game_to_kawa_records(
     _result: GameResult,
     events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:
+    """打牌 1 枚 = 1 行の河牌レコードを返す。
+
+    ``was_called`` / ``called_by`` / ``call_type`` は鳴き（chi / pon / daiminkan）のみを表す。
+    ロンは含めない（ダブロン・槍槓を正しく表現できないため）。ロンされた牌は
+    ``hora`` テーブルと ``(game_id, bakaze, kyoku, honba)`` で JOIN して特定する。
+    """
     records: list[dict[str, Any]] = []
     kyoku_seq = -1
     state: GameState | None = None
+    kyoku_key: dict[str, Any] = {}
     kawa_bufs: list[list[dict[str, Any]]] = []
     discard_seqs: list[int] = []
     is_riichi_pending: list[bool] = []
@@ -610,6 +620,7 @@ def game_to_kawa_records(
         if event.type == "start_kyoku":
             kyoku_seq += 1
             state = GameState(event)
+            kyoku_key = {"bakaze": event.bakaze, "kyoku": event.kyoku, "honba": event.honba}
             kawa_bufs = [[] for _ in range(4)]
             discard_seqs = [0, 0, 0, 0]
             is_riichi_pending = [False, False, False, False]
@@ -621,8 +632,11 @@ def game_to_kawa_records(
                 continue
             kws = state.kawa_state
             for pid in range(4):
+                # KawaState はロンも "ron" として記録するが、kawa では鳴きのみを扱う
                 naki_map: dict[int, tuple[int, str]] = {
-                    ds: (caller, ctype) for ds, caller, ctype in kws.get_naki_calls(pid)
+                    ds: (caller, ctype)
+                    for ds, caller, ctype in kws.get_naki_calls(pid)
+                    if ctype in _KAWA_CALL_TYPES
                 }
                 for row in kawa_bufs[pid]:
                     ds_key = row["discard_seq"]
@@ -653,6 +667,7 @@ def game_to_kawa_records(
             kawa_row: dict[str, Any] = {
                 "game_id": game_id,
                 "kyoku_seq": kyoku_seq,
+                **kyoku_key,
                 "player_id": actor,
                 "discard_seq": discard_seqs[actor],
                 "tile": event.pai,

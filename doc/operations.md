@@ -74,14 +74,15 @@ cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake/pipeline
 uv run dagster dev -m dagster_pipeline
 ```
 
-ブラウザで Dagster UI（webserver + daemon）が立ち上がる。アセット（`games` / `kyoku` / `hora` / `actions`）をパーティション単位でマテリアライズできる。
+ブラウザで Dagster UI（webserver + daemon）が立ち上がる。アセット（`games` / `kyoku` / `hora` / `actions` / `kawa`）をパーティション単位でマテリアライズできる。
 
 | アセット  | パーティション粒度 | パーティションキー形式 |
 | --------- | ------------------- | ------------------------ |
 | `actions` | daily                | `YYYY-MM-DD`              |
-| `games`   | monthly              | `YYYY-MM`                 |
-| `kyoku`   | monthly              | `YYYY-MM`                 |
-| `hora`    | monthly              | `YYYY-MM`                 |
+| `games`   | monthly              | `YYYY-MM-01`（月初日）    |
+| `kyoku`   | monthly              | `YYYY-MM-01`（月初日）    |
+| `hora`    | monthly              | `YYYY-MM-01`（月初日）    |
+| `kawa`    | monthly              | `YYYY-MM-01`（月初日）    |
 
 パーティションの開始日は2026-01-01（`pipeline/dagster_pipeline/partitions.py`）。
 
@@ -89,7 +90,13 @@ CLIからマテリアライズする場合:
 
 ```bash
 cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake/pipeline
-uv run dagster asset materialize -m dagster_pipeline --select games --partition 2026-01
+uv run dagster asset materialize -m dagster_pipeline --select silver/games --partition 2026-01-01
+```
+
+アセットキーには `silver/` プレフィックスが付く（`key_prefix="silver"`）ので、`--select games` ではなく `--select silver/games` と指定する。monthly パーティションのキーも `2026-01` ではなく月初日の `2026-01-01`。どちらも間違えると `DagsterInvalidSubsetError` になる。
+
+```bash
+uv run dagster asset materialize -m dagster_pipeline --select silver/kawa --partition 2026-01-01
 ```
 
 パスは環境変数で上書きできる（デフォルトはすべてリポジトリルートの `lake/` 配下）。

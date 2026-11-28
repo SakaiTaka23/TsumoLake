@@ -37,7 +37,7 @@ TsumoLake/
 ### `pipeline/`（Dagster, Python パッケージ名 `dagster_pipeline`）
 
 - Bronze（天鳳MJSON）→ Silver（Parquet）の変換を Dagster アセットとして実装
-- アセット: `games` / `kyoku` / `hora`（monthly パーティション） / `actions`（daily パーティション）
+- アセット: `games` / `kyoku` / `hora` / `kawa`（monthly パーティション） / `actions`（daily パーティション）。アセットキーは `silver/<name>`
 - 起動: `cd pipeline && uv run dagster dev -m dagster_pipeline`
 
 ### `analysis/`
@@ -53,7 +53,7 @@ TsumoLake/
         ↓
   pipeline/dagster_pipeline（Pydanticバリデーション → タイル表記正規化 → Pandera検証）
         ↓
-  Parquet（games / kyoku / hora / actions）← Silverレイヤー
+  Parquet（games / kyoku / hora / actions / kawa）← Silverレイヤー
         ↓
   JupyterLab + Polars で分析
 ```
@@ -87,9 +87,9 @@ TsumoLake/
 ```bash
 cd pipeline
 uv run dagster dev -m dagster_pipeline   # ローカルUIで各パーティションをマテリアライズ
-# もしくはCLIで直接マテリアライズ（games/kyoku/hora は monthly、actions は daily パーティション）:
-uv run dagster asset materialize -m dagster_pipeline --select games,kyoku,hora --partition 2026-01
-uv run dagster asset materialize -m dagster_pipeline --select actions --partition 2026-01-01
+# もしくはCLIで直接マテリアライズ（games/kyoku/hora/kawa は monthly で月初日キー、actions は daily パーティション）:
+uv run dagster asset materialize -m dagster_pipeline --select silver/games,silver/kyoku,silver/hora,silver/kawa --partition 2026-01-01
+uv run dagster asset materialize -m dagster_pipeline --select silver/actions --partition 2026-01-01
 ```
 
 詳細な運用手順は `doc/operations.md` を参照。

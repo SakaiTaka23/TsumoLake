@@ -67,7 +67,7 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
 ┌───────────────────────────────────────────────────────────────────┐
 │  Silver  lake/silver/                                              │
 │  Parquet化・タイル表記統一済み。分析の主な起点。                   │
-│  games / kyoku / hora / actions の4テーブル（Hiveパーティション）  │
+│  games / kyoku / hora / actions / kawa の5テーブル（Hive）         │
 │  pipeline/dagster_pipeline の game_to_*_records() を使って生成     │
 └───────────────────────────────────────────────────────────────────┘
                              │ JupyterLab + Polars / DuckDB で都度集計
@@ -103,13 +103,15 @@ lake/
 │
 ├── silver/                           # Silver: 正規化Parquet（分析の主起点）
 │   ├── games/                        # ✓ 対局粒度（monthly）
-│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
 │   ├── kyoku/                        # ✓ 局粒度（monthly）
-│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
 │   ├── hora/                         # ✓ 和了粒度（monthly）
-│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet
-│   └── actions/                      # ✓ 行動粒度（daily）
-│       └── source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
+│   ├── actions/                      # ✓ 行動粒度（daily）
+│   │   └── source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet
+│   └── kawa/                         # ✓ 河牌粒度（monthly）
+│       └── source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet
 │
 ├── cache/                            # △ 未実装（必要になったら作る）
 │   └── shanten/year=YYYY/data.parquet
@@ -192,11 +194,14 @@ Silver は全テーブル共通で Hive パーティション `source=tenhou/yea
 | テーブル  | パーティション定義            | ファイルパス                                          | 粒度    |
 | --------- | ----------------------------- | ----------------------------------------------------- | ------- |
 | `actions` | `DailyPartitionsDefinition`   | `source=tenhou/year=YYYY/month=MM/YYYY-MM-DD.parquet` | daily   |
-| `games`   | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet`    | monthly |
-| `kyoku`   | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet`    | monthly |
-| `hora`    | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet`    | monthly |
+| `games`   | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`    | monthly |
+| `kyoku`   | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`    | monthly |
+| `hora`    | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` | monthly |
+| `kawa`    | `MonthlyPartitionsDefinition` | `source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet` | monthly |
 
-`actions` だけ daily なのは行動粒度の行数が大きく（約5M行/年）、月単位ファイルにすると1ファイルが重くなりすぎるため。games/kyoku/hora は月単位でも十分に軽い。
+ファイル名は Dagster のパーティションキーそのもの（`ParquetIOManager` が `{partition_key}.parquet` で書き出す）。monthly パーティションのキーは月初日の `YYYY-MM-01` 形式で、`YYYY-MM` ではない。
+
+`actions` だけ daily なのは行動粒度の行数が大きく（約5M行/年）、月単位ファイルにすると1ファイルが重くなりすぎるため。games/kyoku/hora/kawa は月単位でも十分に軽い（kawa は打牌数ぶんの行数になるが、手牌などの重いカラムを持たない）。
 
 ```python
 import polars as pl
@@ -348,20 +353,22 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `outcome_hora_points`                            | Int64 (nullable)        |                                                                                                    |
 | `outcome_hora_verified`                          | Boolean                 |                                                                                                    |
 
-### `kawa/` テーブル — 河牌粒度（未実装・P1）
+### `kawa/` テーブル — 河牌粒度
 
-パス: `lake/silver/kawa/source=<source>/year=<year>/data.parquet`
+パス: `lake/silver/kawa/source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`（monthly）
 
-重複排除キー: `(game_id, kyoku_seq, player_id, discard_seq)`
+重複排除キー（`KawaSchema.Config.unique`）: `(game_id, kyoku_seq, player_id, discard_seq)`
 
-`pipeline/dagster_pipeline/to_records.py` の `game_to_kawa_records(result, events)` で生成可能だが、Dagsterの `@asset` としては未配線（Silverテーブルにはまだ昇格していない）。
+`pipeline/dagster_pipeline/to_records.py` の `game_to_kawa_records(result, events, game_id)` で生成されるレコードに `source` / `game_date` / `year` / `month` を付与し、`silver_schema.py` の `KawaSchema` で検証して `kawa` Dagster アセットとして書き出す。1行 = 打牌1枚。
 
 `actions` テーブルの dahai 行と内容が一部重複するが、「牌ごとの鳴かれ率・現物・スジ」のみを分析したいクエリには `kawa` 単体が約10倍軽い（手牌などの重いカラムを持たない）。
 
 | カラム                                      | 型                | 説明                                                 |
 | ------------------------------------------- | ----------------- | ---------------------------------------------------- |
 | `game_id` / `source` / `game_date` / `year` |                   | `games` と同じ                                       |
+| `month`                                     | Int64             | パーティションキー（1〜12）                          |
 | `kyoku_seq`                                 | Int64             | 局連番                                               |
+| `bakaze` / `kyoku` / `honba`                |                   | `kyoku` テーブルと同じ。`kyoku` / `hora` との結合キー |
 | `player_id`                                 | Int64             | プレイヤー座席（0〜3）                               |
 | `discard_seq`                               | Int64             | プレイヤー内捨て牌連番（0始まり）                    |
 | `tile`                                      | String            | 正規化済みタイル                                     |
@@ -372,9 +379,31 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `called_by`                                 | Int64 (nullable)  | 鳴いたプレイヤー（ロンは別途 `hora` テーブルで参照） |
 | `call_type`                                 | String (nullable) | `chi`/`pon`/`daiminkan`                              |
 
-### `hora/` テーブル — 和了粒度（パイプライン未実装、ライブラリ側は完了）
+**ロンは `was_called` / `called_by` / `call_type` に含めない。** mjai-py の `KawaState.get_naki_calls()` はロンも `"ron"` として返すが、ダブロン（1枚に和了者2人）や槍槓（ロン牌が河ではなく加槓牌）を1行の値で正しく表せないため、`game_to_kawa_records` で鳴き（chi/pon/daiminkan）だけに絞っている。
 
-パス: `lake/silver/hora/source=tenhou/year=YYYY/month=MM/YYYY-MM.parquet`（monthly）
+ロンされた牌は `hora` と `(game_id, bakaze, kyoku, honba)` で JOIN し、「`target`（放銃者）のその局最後の打牌」として特定する。槍槓の場合だけはロン牌が河にないので、最後の打牌の `tile` と `hora_tile` が一致しない行を除外する。
+
+```python
+kawa = pl.scan_parquet("lake/silver/kawa/**/*.parquet", hive_partitioning=True)
+hora = pl.scan_parquet("lake/silver/hora/**/*.parquet", hive_partitioning=True)
+key = ["game_id", "bakaze", "kyoku", "honba"]
+
+last_discard = (
+    kawa.sort("discard_seq")
+    .group_by([*key, "player_id"])
+    .agg(pl.all().last())
+)
+ron_discards = (
+    hora.filter(pl.col("is_ron"))
+    .join(last_discard, left_on=[*key, "target"], right_on=[*key, "player_id"])
+    .filter(pl.col("tile") == pl.col("hora_tile"))  # 槍槓を除外
+    .collect()
+)
+```
+
+### `hora/` テーブル — 和了粒度
+
+パス: `lake/silver/hora/source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`（monthly）
 
 重複排除キー: `(game_id, bakaze, kyoku, honba, actor)`
 
@@ -488,7 +517,7 @@ df.write_parquet(
 
 旧 `bronze_to_silver.py` はテーブルごとに1つの Parquet ファイル（`source=*/year=*/data.parquet`）を持ち、追記のたびに「既存ファイルを読み込む → 新規行と `pl.concat` → 重複排除キーで `unique(keep="last")` → ファイル全体を書き直す」という read-concat-write 方式を取っていた。これは原子的でないため、複数プロセスが同じパーティションに同時書き込みすると後発プロセスが先発プロセスの成果を消す（lost update）。2026-08-04 にこれが実際に発生し、**130件の対局データが消失**した（`--limit` を使った分割実行が原因。消えたデータは `processed_ids.txt` には「処理済み」として残ったため、サイレントな欠損になった）。
 
-現在の `pipeline/dagster_pipeline/io_managers.py`（`ParquetIOManager`）は、**パーティション（日次 `actions` / 月次 `games`・`kyoku`・`hora`）ごとに別ファイル**を書き、そのパーティションを単純に上書きする。既存ファイルを読み込んで結合することがないため、read-concat-write 特有の lost update は原理的に起きない。並行実行時の安全性は Dagster 側のランコンカレンシー制御に委ねられている（詳細未検証。複数パーティションを同時に materialize する場合は Dagster のドキュメントを確認すること）。
+現在の `pipeline/dagster_pipeline/io_managers.py`（`ParquetIOManager`）は、**パーティション（日次 `actions` / 月次 `games`・`kyoku`・`hora`・`kawa`）ごとに別ファイル**を書き、そのパーティションを単純に上書きする。既存ファイルを読み込んで結合することがないため、read-concat-write 特有の lost update は原理的に起きない。並行実行時の安全性は Dagster 側のランコンカレンシー制御に委ねられている（詳細未検証。複数パーティションを同時に materialize する場合は Dagster のドキュメントを確認すること）。
 
 重複排除は現状 `ActionSchema.Config.unique = ["game_id", "kyoku_seq", "event_seq"]`（Pandera レベルの一意性検証）のみが明示的に実装されている。他テーブルの重複排除キーの設計意図は以下（Pandera での強制はまだ無い）。
 
@@ -498,6 +527,7 @@ df.write_parquet(
 | `kyoku`   | `(game_id, bakaze, kyoku, honba)`        | 1対局に複数局あるため `game_id` だけでは一意にならない |
 | `hora`    | `(game_id, bakaze, kyoku, honba, actor)` | ダブロン時も actor が異なるので衝突しない              |
 | `actions` | `(game_id, kyoku_seq, event_seq)`        | 局内イベント通し番号で一意（Pandera で強制済み）       |
+| `kawa`    | `(game_id, kyoku_seq, player_id, discard_seq)` | プレイヤーごとの打牌連番で一意（Pandera で強制済み） |
 
 **`kyoku` で `bakaze` を省いてはならない。** `(game_id, kyoku, honba)` だと東1局・南1局・西1局が同じキーになって衝突する（旧パイプラインの実データ検証で129,179行が89,321行まで潰れ、約4万行が消失することを確認済み）。
 
@@ -513,7 +543,7 @@ df.write_parquet(
 
 ### `pipeline/dagster_pipeline` の実装方針
 
-- `games` / `kyoku` / `hora` / `actions` の各 `@asset`（`pipeline/dagster_pipeline/assets.py`）が `mjai-py` の `parse_mjson_lines()` / `process_game()` を呼び出し、その結果を同じ `pipeline/` 内の `to_records.py` の `game_to_*_records()` でレコード化する
+- `games` / `kyoku` / `hora` / `actions` / `kawa` の各 `@asset`（`pipeline/dagster_pipeline/assets.py`）が `mjai-py` の `parse_mjson_lines()` / `process_game()` を呼び出し、その結果を同じ `pipeline/` 内の `to_records.py` の `game_to_*_records()` でレコード化する
 - Pydantic によるBronze行バリデーション → quarantine退避（`TSUMOLAKE_QUARANTINE_ROOT`）
 - Polarsで `pl.DataFrame(records)` → タイル表記を `0m` 系に正規化（`RED_FIVE_MAP`） → Pandera検証（`silver_schema.py`） → `write_parquet()`
 - `ParquetIOManager`（`pipeline/dagster_pipeline/io_managers.py`）がHiveパーティション形式（`source=tenhou/year=YYYY/month=MM/`）でパーティションごとに1ファイル書き出し

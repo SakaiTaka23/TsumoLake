@@ -50,6 +50,9 @@ ACTION_REQUIRED_FIELDS = [
 KAWA_REQUIRED_FIELDS = [
     "game_id",
     "kyoku_seq",
+    "bakaze",
+    "kyoku",
+    "honba",
     "player_id",
     "discard_seq",
     "tile",
@@ -269,3 +272,9 @@ class TestKawaRecords:
         records = game_to_kawa_records(result, events, game_id="gid")
         dahai_count = sum(1 for e in events if e.type == "dahai")
         assert len(records) == dahai_count
+
+    def test_ron_not_recorded_as_call(self, full_game):
+        """ロンは call_type に含めない（hora テーブルで参照する）。"""
+        result, events = full_game
+        records = game_to_kawa_records(result, events, game_id="gid")
+        assert all(r["call_type"] in (None, "chi", "pon", "daiminkan") for r in records)

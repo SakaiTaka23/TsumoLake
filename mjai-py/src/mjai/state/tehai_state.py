@@ -85,7 +85,8 @@ class TehaiState:
 
         elif isinstance(event, Ankan):
             hand = self._hands[event.actor]
-            if hand.tsumo is not None and hand.tsumo in event.consumed:
+            # ツモ牌が暗槓の 4 枚に含まれなくても手牌に取り込む（直後の嶺上ツモで上書きされないように）
+            if hand.tsumo is not None:
                 hand.tehai.append(hand.tsumo)
                 hand.tsumo = None
             for tile in event.consumed:

@@ -8,6 +8,7 @@ from mjai.state.kyoku_state import KyokuState
 from mjai.state.score_state import ScoreState
 from mjai.state.tehai_state import TehaiState
 from mjai.types.events import (
+    Ankan,
     Chi,
     Dahai,
     Daiminkan,
@@ -536,3 +537,42 @@ class TestTehaiState:
         assert hand.tsumo is None
         # consumed tiles were not removed (known defect): 2 E's remain in tehai
         assert hand.tehai.count("E") == 2
+
+    def test_ankan_from_hand_keeps_unrelated_tsumo(self):
+        """手の中の 4 枚で暗槓したとき、無関係なツモ牌が嶺上ツモで消えない。"""
+        tehais = cast(
+            tuple[InitTehai, InitTehai, InitTehai, InitTehai],
+            (
+                ("1s", "1s", "1s", "1s", "1m", "2m", "6m", "7m", "7m", "5pr", "6p", "7p", "2s"),
+                _HAND13,
+                _HAND13,
+                _HAND13,
+            ),
+        )
+        ts = TehaiState(_make_start_kyoku().model_copy(update={"tehais": tehais}))
+        ts.handle(Tsumo(type="tsumo", actor=0, pai="4s"))
+        ts.handle(Ankan(type="ankan", actor=0, consumed=("1s", "1s", "1s", "1s")))
+        ts.handle(Tsumo(type="tsumo", actor=0, pai="4s"))  # 嶺上ツモ
+        hand = ts.get()[0]
+        assert len(hand.tehai) + (1 if hand.tsumo else 0) == 11
+        assert hand.tehai.count("4s") == 1
+        assert hand.tsumo == "4s"
+
+    def test_ankan_with_tsumo_tile(self):
+        """ツモ牌を含めて暗槓したときも 4 枚が手牌から消える。"""
+        tehais = cast(
+            tuple[InitTehai, InitTehai, InitTehai, InitTehai],
+            (
+                ("1s", "1s", "1s", "1m", "2m", "3m", "6m", "7m", "8m", "5pr", "6p", "7p", "2s"),
+                _HAND13,
+                _HAND13,
+                _HAND13,
+            ),
+        )
+        ts = TehaiState(_make_start_kyoku().model_copy(update={"tehais": tehais}))
+        ts.handle(Tsumo(type="tsumo", actor=0, pai="1s"))
+        ts.handle(Ankan(type="ankan", actor=0, consumed=("1s", "1s", "1s", "1s")))
+        hand = ts.get()[0]
+        assert "1s" not in hand.tehai
+        assert hand.tsumo is None
+        assert len(hand.tehai) == 10

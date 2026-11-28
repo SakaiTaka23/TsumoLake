@@ -129,10 +129,13 @@ def _collect_hora_hand_snapshots(
                     tsumo = hand.tsumo
                     if tsumo is None:
                         logging.warning(
-                            "tsumo is None for tsumo hora (kyoku=%d, hora_idx=%d); falling back to hora_tile",
-                            kyoku_idx, hora_idx,
+                            "tsumo is None for tsumo hora (kyoku=%d, hora_idx=%d); "
+                            "falling back to hora_tile",
+                            kyoku_idx,
+                            hora_idx,
                         )
-                    hand_tiles = sort_hand(list(hand.tehai) + ([tsumo] if tsumo is not None else [hora_tile]))
+                    win_tile = tsumo if tsumo is not None else hora_tile
+                    hand_tiles = sort_hand(list(hand.tehai) + [win_tile])
             else:
                 hand_tiles = sort_hand(list(hand.tehai))
             kyoku_snapshots.append((hand_tiles, fuuro_count))

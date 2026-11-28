@@ -1,18 +1,13 @@
 from collections import Counter
 
-# fmt: off
-TILE_ORDER: dict[str, int] = {}
-_idx = 0
-for _n in range(1, 10):
-    TILE_ORDER[f"{_n}m"] = _idx; _idx += 1
-for _n in range(1, 10):
-    TILE_ORDER[f"{_n}p"] = _idx; _idx += 1
-for _n in range(1, 10):
-    TILE_ORDER[f"{_n}s"] = _idx; _idx += 1
-for _h in ["E", "S", "W", "N", "P", "F", "C"]:
-    TILE_ORDER[_h] = _idx; _idx += 1
-del _idx, _n, _h
-# fmt: on
+# 1m..9m, 1p..9p, 1s..9s, E S W N P F C の順に 0 から番号を振る
+TILE_ORDER: dict[str, int] = {
+    tile: idx
+    for idx, tile in enumerate(
+        [f"{n}{suit}" for suit in "mps" for n in range(1, 10)]
+        + ["E", "S", "W", "N", "P", "F", "C"]
+    )
+}
 
 ALL_TILES: list[str] = list(TILE_ORDER.keys())
 

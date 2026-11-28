@@ -61,6 +61,15 @@ def _normalize_df_tiles(df: pl.DataFrame) -> pl.DataFrame:
     return df
 
 
+def _rows_to_df(rows: list[dict]) -> pl.DataFrame:
+    """全行を見て型推論する。
+
+    polars の既定は先頭 100 行のみで推論するため、nullable 列（outcome_hora_han など）が
+    先頭 100 行すべて null だと Null 型に確定し、後続の非 null 値で ComputeError になる。
+    """
+    return pl.DataFrame(rows, infer_schema_length=None)
+
+
 def _room_id_from_id(game_id: str) -> str | None:
     parts = game_id.split("-")
     return parts[1] if len(parts) >= 2 else None
@@ -186,7 +195,7 @@ def games(context: AssetExecutionContext) -> pl.DataFrame:
             )
     if not rows:
         return pl.DataFrame()
-    df = GamesSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)
+    df = GamesSchema.validate(_normalize_df_tiles(_rows_to_df(rows)), lazy=True)
     context.log.info(f"games: {df.height} 行")
     return df
 
@@ -214,7 +223,7 @@ def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
             rows.extend(recs)
     if not rows:
         return pl.DataFrame()
-    df = KyokuSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)
+    df = KyokuSchema.validate(_normalize_df_tiles(_rows_to_df(rows)), lazy=True)
     context.log.info(f"kyoku: {df.height} 行")
     return df
 
@@ -243,7 +252,7 @@ def hora(context: AssetExecutionContext) -> pl.DataFrame:
             rows.extend(recs)
     if not rows:
         return pl.DataFrame()
-    df = HoraSchema.validate(_normalize_df_tiles(pl.DataFrame(rows)), lazy=True)
+    df = HoraSchema.validate(_normalize_df_tiles(_rows_to_df(rows)), lazy=True)
     context.log.info(f"hora: {df.height} 行")
     return df
 
@@ -267,7 +276,7 @@ def actions(context: AssetExecutionContext) -> pl.DataFrame:
         rows.extend(recs)
     if not rows:
         return pl.DataFrame()
-    df_raw = _normalize_df_tiles(pl.DataFrame(rows))
+    df_raw = _normalize_df_tiles(_rows_to_df(rows))
     before = df_raw.height
     df_deduped = df_raw.unique(subset=["game_id", "kyoku_seq", "event_seq"])
     if df_deduped.height < before:
@@ -302,7 +311,7 @@ def kawa(context: AssetExecutionContext) -> pl.DataFrame:
             rows.extend(recs)
     if not rows:
         return pl.DataFrame()
-    df_raw = _normalize_df_tiles(pl.DataFrame(rows, infer_schema_length=None))
+    df_raw = _normalize_df_tiles(_rows_to_df(rows))
     key = ["game_id", "kyoku_seq", "player_id", "discard_seq"]
     before = df_raw.height
     df_deduped = df_raw.unique(subset=key, maintain_order=True)

@@ -61,6 +61,5 @@
 
 ## 参考ドキュメント
 
-- `doc/operations.md` — notebook規約・ボイラープレート・命名規則
-- `doc/analysis-guide.md` — Polarsクエリ例・実スキーマ
-- `doc/data-lake.md` — レイヤー設計
+- `doc/operations.md` — notebook規約・ボイラープレート・命名規則・Polarsクエリ例
+- `doc/data-lake.md` — レイヤー設計・実スキーマ

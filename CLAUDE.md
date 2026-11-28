@@ -22,8 +22,7 @@ TsumoLake/
 ├── doc/               # 設計ドキュメント・分析ガイド
 │   ├── pipeline.md        # データ変換パイプラインの詳細
 │   ├── data-lake.md       # データレイク設計・ストレージ構造
-│   ├── analysis-guide.md  # JupyterLab + Polarsによる分析手順
-│   └── operations.md      # 運用手順（コマンド集）
+│   └── operations.md      # 運用・分析手順（コマンド集）
 └── CLAUDE.md          # このファイル
 ```
 

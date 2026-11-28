@@ -4,7 +4,6 @@ TsumoLakeのストレージ設計方針。**ファイルベースの二層構造
 
 ## 設計方針
 
-- **DBはメタデータ管理のみ**: SQLite（`tenhou.db`）は変換進捗・ゲームIDの重複管理に留める
 - **分析はDuckDB一本**: Bronze/Silver ともにDuckDBがParquetおよびgzip JSONを直接クエリできる
 - **無理に三層にしない**: 都度集計できるものはノートブックで計算。再計算コストが高い場合のみ Parquet にキャッシュする
 
@@ -115,12 +114,9 @@ lake/
 ├── cache/                            # △ 未実装（必要になったら作る）
 │   └── shanten/year=YYYY/data.parquet
 │
-├── quarantine/                       # ✓ バリデーション失敗（ファイル単位）
-│   └── tenhou/YYYY/{game_id}.bad-json.jsonl    # JSON構文不正行のみ退避
-│   └── tenhou/YYYY/{game_id}.parse-error.jsonl # parse_mjson_lines/process_game 失敗時はファイル全体を退避
-│
-└── meta/
-    └── tenhou.db                     # △ 変換進捗SQLite（tenhou-scraper側。パイプライン管理専用）
+└── quarantine/                       # ✓ バリデーション失敗（ファイル単位）
+    └── tenhou/YYYY/{game_id}.bad-json.jsonl    # JSON構文不正行のみ退避
+    └── tenhou/YYYY/{game_id}.parse-error.jsonl # parse_mjson_lines/process_game 失敗時はファイル全体を退避
 ```
 
 `meta/processed_ids.txt` は旧 `bronze_to_silver.py` 時代の増分処理ファイルで、現在のDagsterパイプラインには対応する仕組みが無い（パーティションのマテリアライズ状態はDagster自身が追跡する）。
@@ -295,7 +291,7 @@ def normalize_tile(pai: str | None) -> str | None:
 | `riichi_count` | `num_riichi_players`                                                                |
 | `kyoku_idx`    | `(bakaze, kyoku, honba)` でソートすれば順序が決まる                                 |
 
-具体的なクエリ例は [`analysis-guide.md`](./analysis-guide.md) の「典型的な分析パターン」を参照（全て実データで動作確認済み）。
+具体的なクエリ例は [`operations.md`](./operations.md) の「典型的な分析パターン」を参照（全て実データで動作確認済み）。
 
 ### `actions/` テーブル — 行動粒度
 
@@ -535,16 +531,3 @@ df.write_parquet(
 | Silver   | `hora`                 | 〜11万行   | 数十MB           |
 | Silver   | `actions`              | 約5M行/年  | 500MB〜1GB/年    |
 | cache    | `shanten` etc.         | 必要分のみ | —                |
-
----
-
-## SQLiteの役割（再確認）
-
-`tenhou.db` はパイプライン進捗管理専用。分析には使わない。
-
-| テーブル      | 用途                       |
-| ------------- | -------------------------- |
-| `logs`        | 天鳳対局IDの収集・変換状況 |
-| `fetch_state` | 日付別フェッチ済みフラグ   |
-
-`tenhou.db` には `tenhou-scraper` が作る他ソース向けのテーブルも存在するが、TsumoLake では参照しない（下記参照）。

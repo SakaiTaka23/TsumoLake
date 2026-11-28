@@ -20,9 +20,9 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 
 | 誤っていた記述                                                                                    | 実際                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `analysis-guide.md`「`start_kyoku.tehais` は他家の手牌が `"?"` でマスクされている」               | **houou 牌譜では4人全員の配牌13枚が開示されている。** 2,000ファイルの全 `start_kyoku` を走査してマスクは1件もなかった。したがってイベント列を再生すれば全局・全プレイヤーの手牌を復元できる |
+| 旧 `analysis-guide.md`（削除済み、`operations.md`に統合）「`start_kyoku.tehais` は他家の手牌が `"?"` でマスクされている」               | **houou 牌譜では4人全員の配牌13枚が開示されている。** 2,000ファイルの全 `start_kyoku` を走査してマスクは1件もなかった。したがってイベント列を再生すれば全局・全プレイヤーの手牌を復元できる |
 | `data-lake.md`「`han` / `fu` / `yaku` を Silver に持たせることは原理的に不可能」                  | **再計算可能。** 不可能なのは `ryukyoku_reason` のみ                                                                                                                                        |
-| `doc/event-records-design.md`「役計算モジュールの独自実装が必要であり、実装コストが高い」 | 既製の Apache-2.0 ライブラリで足りる                                                                                                                                                        |
+| 旧 `doc/event-records-design.md`（削除済み）「役計算モジュールの独自実装が必要であり、実装コストが高い」 | 既製の Apache-2.0 ライブラリで足りる                                                                                                                                                        |
 
 `hora` イベントが `type` / `actor` / `target` / `deltas` / `ura_markers` の5キーしか持たないこと自体は事実（7,213件で確認）。**「MJSON に入っていない」と「算出できない」は別**、というのが訂正の要点。
 
@@ -245,7 +245,7 @@ def evaluate_hora(hand_136, melds, win_tile_136, dora_136, ura_136, cond) -> Win
 
 ### Step 4: `to_records.py` への配線
 
-`game_to_hora_records()` / `action_records` の hora 行に以下を追加する。設計書 (`doc/event-records-design.md`) が予約している名前をそのまま使う。
+`game_to_hora_records()` / `action_records` の hora 行に以下を追加する（命名は実装済みの `pipeline/dagster_pipeline/silver_schema.py` に準拠）。
 
 | フィールド              | 型            | 内容                                     |
 | ----------------------- | ------------- | ---------------------------------------- |
@@ -391,7 +391,7 @@ elif ev["type"] == "reach_accepted":
 
 `riichienv.calculate_shanten(tiles_136)` が Rust 実装で使える。
 
-`data-lake.md` / `analysis-guide.md` は `lake/cache/shanten` の生成に **mjai-ts (Node.js) の呼び出し**を前提にしているが、役計算のために `riichienv` を入れるなら**同じ依存でシャンテン数も計算できる**。Node.js プロセス起動のオーバーヘッドがなくなるため、全局処理の見積もり（数時間）は大幅に短縮できる見込み。役計算の実装が済んだら、`pipeline/compute_shanten.py` の設計を mjai-ts 前提から `riichienv` 前提に切り替えることを検討する。
+`data-lake.md` / `operations.md` は `lake/cache/shanten` の生成に **mjai-ts (Node.js) の呼び出し**を前提にしているが、役計算のために `riichienv` を入れるなら**同じ依存でシャンテン数も計算できる**。Node.js プロセス起動のオーバーヘッドがなくなるため、全局処理の見積もり（数時間）は大幅に短縮できる見込み。役計算の実装が済んだら、`pipeline/compute_shanten.py` の設計を mjai-ts 前提から `riichienv` 前提に切り替えることを検討する。
 
 ---
 

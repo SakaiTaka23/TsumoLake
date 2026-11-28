@@ -1,15 +1,12 @@
-# 運用マニュアル
+# 運用・分析マニュアル
 
-久しぶりにこのリポジトリを触るときに、**コマンドをコピペするだけで**データ取り込みから分析開始までたどり着くための手順書。
-
-設計の背景・理由はここには書かない。以下を参照。
+久しぶりにこのリポジトリを触るときに、**コマンドをコピペするだけで**データ取り込みから分析開始までたどり着くための手順書。「何をするときにどうするか」という手順を中心に書く。設計の背景・理由はここには書かない。
 
 | 知りたいこと                                         | 参照先                                     |
-| ---------------------------------------------------- | ------------------------------------------ |
+| ----------------------------------------------------- | ------------------------------------------- |
 | レイヤー設計・Silver スキーマ・Parquet書き込みの制約 | [`data-lake.md`](./data-lake.md)           |
 | パイプライン全体構造・実装状況・ロードマップ         | [`pipeline.md`](./pipeline.md)             |
-| Polars / DuckDB のクエリ例・分析上の注意点           | [`analysis-guide.md`](./analysis-guide.md) |
-| 次にやる作業                                         | [`TODO.md`](./TODO.md)                     |
+| 役計算（翻数・符・役名）の実装詳細・実測精度         | [`yaku-recalculation.md`](./yaku-recalculation.md) |
 
 以下、リポジトリルートは `/Users/fumi/Downloads/TsumoLakeProject/TsumoLake` とする。
 
@@ -17,25 +14,23 @@
 
 ## 1. ディレクトリ配置の方針
 
-| ディレクトリ   | 置くもの                                                 | 備考                                                                 |
-| -------------- | --------------------------------------------------------- | --------------------------------------------------------------------- |
-| `pipeline/`    | Dagster パイプライン（`pipeline/dagster_pipeline/`）      | uv workspace のメンバー。ライブラリ（`mjai-py`）には入れない          |
-| `analysis/`    | Jupyter notebook（`.ipynb`）・分析用アドホックスクリプト | uv workspace のメンバー。**notebook はここに置く。`pipeline/` に置かない** |
-| `lake/`        | Bronze / Silver / quarantine / meta のデータ               | git管理しない（`.gitignore` 済み・サイズ大）。再生成可能             |
-| `doc/`         | 設計・運用ドキュメント                                   |                                                                       |
-| `mjai-py/`     | パース・変換ライブラリ                                     | uv workspace のメンバー                                               |
+| ディレクトリ | 置くもの                                                  | 備考                                                                       |
+| ------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `pipeline/`  | Dagster パイプライン（`pipeline/dagster_pipeline/`）       | uv workspace のメンバー。ライブラリ（`mjai-py`）には入れない                |
+| `analysis/`  | Jupyter notebook（`.ipynb`）・分析用アドホックスクリプト  | uv workspace のメンバー。**notebook はここに置く。`pipeline/` に置かない** |
+| `lake/`      | Bronze / Silver / quarantine のデータ                        | git管理しない（`.gitignore` 済み・サイズ大）。再生成可能                   |
+| `doc/`       | 設計・運用ドキュメント                                     |                                                                              |
+| `mjai-py/`   | パース・変換ライブラリ                                      | uv workspace のメンバー                                                     |
 
-**notebook を `pipeline/` と分ける理由**: notebook は実行順序に依存し差分も読みにくい「探索の成果物」であり、`pipeline/` は再現性が要求される「バージョン管理すべきコード」。同じ場所に置くと、パイプラインの改修時にどちらが正なのか分からなくなる。notebook で書いた処理を継続的に使いたくなったら `pipeline/` に昇格させる。
+**notebook を `pipeline/` と分ける理由**: notebook は実行順序に依存し差分も読みにくい「探索の成果物」であり、`pipeline/` は再現性が要求される「バージョン管理すべきコード」。notebook で書いた処理を継続的に使いたくなったら `pipeline/` に昇格させる。
 
-**リポジトリ構造**: TsumoLake のリポジトリルート自体が単一の git リポジトリ（`main` ブランチ）。`mjai-py` / `pipeline` / `analysis` はそれぞれ独立した git リポジトリではなく、**ルートの `pyproject.toml` が定義する uv workspace のメンバー**（`[tool.uv.workspace] members = ["mjai-py", "pipeline", "analysis"]`）。`pipeline/` `doc/` `analysis/` `mjai-py/` はすべてこの1つのリポジトリでバージョン管理されている。
+**リポジトリ構造**: TsumoLake のリポジトリルート自体が単一の git リポジトリ（`main` ブランチ）。`mjai-py` / `pipeline` / `analysis` はそれぞれ独立した git リポジトリではなく、**ルートの `pyproject.toml` が定義する uv workspace のメンバー**（`[tool.uv.workspace] members = ["mjai-py", "pipeline", "analysis"]`）。
 
 ---
 
-## 2. 環境セットアップ
+## 2. 環境セットアップ（最初の1回）
 
 Python 依存はルートの `pyproject.toml` が uv workspace として束ねている。`mjai-py` / `pipeline` / `analysis` 各ディレクトリにも `pyproject.toml` があり、それぞれ workspace メンバーとして依存を持つ。
-
-### 初回セットアップ
 
 ```bash
 cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake
@@ -43,32 +38,36 @@ uv sync                    # workspace全体の依存をインストール
 uv run pytest              # 動作確認（mjai-py のテスト）
 ```
 
-### 分析用の依存を追加
-
-`jupyterlab` / `matplotlib` はルートの `pyproject.toml` の `[dependency-groups] analysis` に定義されている。**`duckdb` / `altair` はこの workspace のどこにも依存として存在しない**（分析コード例で使う場合は別途 `uv add --group analysis duckdb altair` などで追加すること）。
+分析用の依存（`jupyterlab` / `matplotlib`）はルートの `[dependency-groups] analysis` に定義されている。**`duckdb` / `altair` はこの workspace のどこにも依存として存在しない**（SQLで書きたい場合は別途 `uv add --group analysis duckdb` などで追加すること）。
 
 ```bash
-cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake
 uv sync --group analysis
 ```
 
-### 動作確認
+動作確認:
 
 ```bash
-cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake
 uv run python -c "import polars, pandera, pyarrow, tqdm; print('pipeline OK')"
 uv run --group analysis python -c "import jupyterlab, matplotlib; print('analysis OK')"
 ```
 
 ---
 
-## 3. パイプライン実行手順
+## 3. よくある作業
+
+### 新しいBronzeデータを取り込むとき
+
+1. `tenhou-scraper`（外部の`tenhou-to-mjai`リポジトリのCLI、本リポジトリには含まれない）で取得した `.mjson` を `lake/bronze/landing/tenhou/{year}/` に配置する（`TSUMOLAKE_BRONZE_ROOT` で変更可。詳細は [`pipeline.md`](./pipeline.md)）
+2. Dagster UIまたはCLIで対象パーティションをマテリアライズする（下記「パイプラインを動かすとき」）
+3. `lake/quarantine/` にファイルが増えていないか確認する。増えていたら中身（`.bad-json.jsonl`/`.parse-error.jsonl`）を見て原因を確認する
+
+具体的な試運転・全件実行・整合性確認のワンライナーは新アーキテクチャに合わせて未整備（要確認）。確認する際は `pl.scan_parquet("lake/silver/<table>/**/*.parquet", hive_partitioning=True)` で対象パーティションを読み、件数を見るのが基本になる。
+
+### パイプラインを動かすとき（Dagster）
 
 パイプラインは Dagster ベース（`pipeline/dagster_pipeline/`）。旧 `pipeline/bronze_to_silver.py`（単発CLIスクリプト）は廃止されている。
 
-### 起動（ローカル開発UI）
-
-Dagster の定義は `pipeline/dagster_pipeline/__init__.py` の `defs` が export している。`pipeline/` ディレクトリから、モジュール名 `dagster_pipeline` を指定して起動する。
+ローカル開発UIを起動する場合（`pipeline/` ディレクトリから、モジュール名 `dagster_pipeline` を指定）:
 
 ```bash
 cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake/pipeline
@@ -76,8 +75,6 @@ uv run dagster dev -m dagster_pipeline
 ```
 
 ブラウザで Dagster UI（webserver + daemon）が立ち上がる。アセット（`games` / `kyoku` / `hora` / `actions`）をパーティション単位でマテリアライズできる。
-
-### アセットとパーティション
 
 | アセット  | パーティション粒度 | パーティションキー形式 |
 | --------- | ------------------- | ------------------------ |
@@ -95,33 +92,26 @@ cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake/pipeline
 uv run dagster asset materialize -m dagster_pipeline --select games --partition 2026-01
 ```
 
-### パスの設定（環境変数）
+パスは環境変数で上書きできる（デフォルトはすべてリポジトリルートの `lake/` 配下）。
 
-デフォルトはすべてリポジトリルートの `lake/` 配下。変える場合は環境変数で上書きする。
+| 環境変数                    | デフォルト                            | 用途                         |
+| --------------------------- | -------------------------------------- | ----------------------------- |
+| `TSUMOLAKE_BRONZE_ROOT`     | `lake/bronze/landing/tenhou/{year}/`   | Bronze MJSON の読み込み元    |
+| `TSUMOLAKE_QUARANTINE_ROOT` | `lake/quarantine/`                     | バリデーション失敗行の退避先 |
+| `TSUMOLAKE_LAKE_ROOT`       | `lake/`                                | Silver Parquet の書き出し先 |
 
-| 環境変数                   | デフォルト                                   | 用途                        |
-| --------------------------- | --------------------------------------------- | --------------------------- |
-| `TSUMOLAKE_BRONZE_ROOT`     | `lake/bronze/landing/tenhou/{year}/`           | Bronze MJSON の読み込み元   |
-| `TSUMOLAKE_QUARANTINE_ROOT` | `lake/quarantine/`                             | バリデーション失敗行の退避先 |
-| `TSUMOLAKE_LAKE_ROOT`       | `lake/`                                        | Silver Parquet の書き出し先 |
+対象データソースは天鳳のみ（雀魂は未対応。理由は [`data-lake.md`](./data-lake.md) の「雀魂（Mahjong Soul）に対応しない理由」参照）。
 
-### 対象データソースは天鳳のみ
+`ParquetIOManager`（`pipeline/dagster_pipeline/io_managers.py`）はパーティションごとに1ファイルを書き出し、そのファイルを単純に上書きする設計。同一パーティションへの同時実行は Dagster 側の run concurrency 設定で制御する想定だが、具体的な設定手順は未整備（要確認）。
 
-雀魂（Mahjong Soul）はログ取得の目処が立っていないため対応していない（理由は [`data-lake.md`](./data-lake.md) の「雀魂（Mahjong Soul）に対応しない理由」を参照）。
+### スキーマや役計算ロジックを変更したとき
 
-### 並行実行・再実行について
+1. `pipeline/dagster_pipeline/silver_schema.py` / `to_records.py` / `mjai-py` の `mjai.yaku` を変更する
+2. `uv run pytest`（`mjai-py`）・`cd pipeline && uv run pytest` を実行してテストを通す
+3. 変更が既存データの再計算を必要とする場合、対象パーティションを再マテリアライズする（`dagster asset materialize` で同じパーティションキーを指定すれば上書きされる）
+4. 役計算（`mjai.yaku`）を変えた場合は `mjai-py/tests/yaku/test_yaku.py` の実ログ回帰テスト（一致率 ≥99.7%）を再実行する
 
-新しい `ParquetIOManager`（`pipeline/dagster_pipeline/io_managers.py`）は**パーティションごとに1ファイル**を書き出し、そのファイルを単純に上書きする設計。旧 `bronze_to_silver.py` の read-concat-write 方式（全体を読み直して書き直す）ではないため、以前発生した「130件消失」のような lost update はこのアーキテクチャでは構造的に起きない。同一パーティションへの同時実行は Dagster 側の run concurrency 設定で制御する想定だが、具体的な設定手順は未整備（要確認）。`processed_ids.txt` のような独自の処理済み管理ファイルはなく、どのパーティションが materialize 済みかは Dagster 自身が追跡する。
-
-### 実行後の確認
-
-変換後は Parquet の行数などを確認したいところだが、具体的なワンライナーは新アーキテクチャ（パーティションごとの月次/日次ファイル）に合わせて未整備（要確認）。確認する際は `pl.scan_parquet("lake/silver/<table>/**/*.parquet", hive_partitioning=True)` で対象パーティションを読み、件数を見るのが基本になる。
-
----
-
-## 4. JupyterLab の起動と作業手順
-
-### 起動
+### 分析を始めるとき
 
 **リポジトリルートから起動する。**
 
@@ -132,11 +122,7 @@ uv run --group analysis jupyter lab
 
 `--group analysis` は workspace のルートから `analysis` dependency-group（`jupyterlab` / `matplotlib`）込みで実行する指定。カレントディレクトリはルートのままなので、JupyterLab のファイルブラウザのルートがリポジトリルートになり、`lake/` と `analysis/` の両方が見える。
 
-### notebook 冒頭のボイラープレート
-
-**notebook のカレントディレクトリは notebook ファイルが置かれた場所**（＝`analysis/`）であり、JupyterLab を起動したディレクトリではない。そのため `lake/...` という相対パスは `analysis/` から見て解決されて失敗する。
-
-`../lake/...` とハードコードしてもよいが、notebook をサブディレクトリに移動した瞬間に壊れる。**ルートを探索して絶対パスに解決する**以下を各 notebook の先頭セルに貼る。
+**notebook のカレントディレクトリは notebook ファイルが置かれた場所**（＝`analysis/`）であり、JupyterLab を起動したディレクトリではない。そのため `lake/...` という相対パスは `analysis/` から見て解決されて失敗する。`../lake/...` とハードコードしてもよいが、notebook をサブディレクトリに移動した瞬間に壊れる。**ルートを探索して絶対パスに解決する**以下を各 notebook の先頭セルに貼る。
 
 ```python
 from pathlib import Path
@@ -162,19 +148,13 @@ kyoku_all = pl.scan_parquet(
 print(f"kyoku {kyoku_all.height:,} 行")
 ```
 
-### スキーマは必ず実物で確認する
-
-スキーマ表は [`data-lake.md`](./data-lake.md)（実測ベース）と [`analysis-guide.md`](./analysis-guide.md) にある。設計段階で想定されていた **`result_type` / `winner` / `loser` は存在しない。** 和了判定は `is_hora`、和了者は `hora_winners`（`List[Int64]`）を使う。
-
-`han` / `fu` / `yaku` はイベント列から再計算されて `hora` テーブルの `outcome_hora_han` / `outcome_hora_fu` / `outcome_hora_yaku` として実装済み（[`yaku-recalculation.md`](./yaku-recalculation.md)）。`kyoku` テーブル自体には含まれない。
+**スキーマは必ず実物で確認する。** スキーマ表は [`data-lake.md`](./data-lake.md)（実測ベース）にある。設計段階で想定されていた `result_type` / `winner` / `loser` / `han` / `fu` / `yaku`（`kyoku` テーブル上）は存在しない。和了判定は `is_hora`、和了者は `hora_winners`（`List[Int64]`）、翻数・符・役名は別テーブル `hora` の `outcome_hora_*` を使う。
 
 ```python
 print(kyoku_all.schema)   # 実際のカラムを確認するのが最も確実
 ```
 
-より詳しいクエリ例は [`analysis-guide.md`](./analysis-guide.md) の「典型的な分析パターン」を参照。
-
-### notebook の命名規則
+#### notebook の命名規則
 
 `analysis/` 直下に連番プレフィックス付きで置く。実行順序と探索の流れが一目で分かるようにする。
 
@@ -190,54 +170,223 @@ analysis/
 - 使い捨ての試行は `scratch_` プレフィックスにして、後で消す前提にする
 - 1つの notebook が長くなったら分割する。notebook 間でデータを渡したくなったら `pipeline/` のアセットか `lake/cache/` に切り出すサイン
 
-### notebook の扱い
+#### notebook をコミットするとき
 
-`analysis/` の `.ipynb` はリポジトリに含めてよいが、出力をクリアしてからコミットする（出力セルには数万行のデータが埋め込まれて差分が読めなくなる）。`scratch_*.ipynb` は `.gitignore` に加えてもよい。
+`analysis/` の `.ipynb` はリポジトリに含めてよいが、**出力をクリアしてからコミットする**（出力セルに数万行のデータが埋め込まれると差分が読めなくなる）。`scratch_*.ipynb` は `.gitignore` に加えてもよい。
 
 出力クリアは以下で一括実行できる（`nbstripout` 導入前の簡易手段）。
 
 ```bash
-cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake
 uv run --group analysis jupyter nbconvert --clear-output --inplace analysis/*.ipynb
+```
+
+### 新しい年のデータを追加するとき
+
+1. 新しい年の Bronze を `lake/bronze/landing/tenhou/{year}/` に配置する
+2. 該当パーティションをマテリアライズする
+3. `lake/silver/*/source=tenhou/year=YYYY/` に新しいパーティションができたことを確認する
+4. 複数年をまとめて読む notebook が `hive_partitioning=True` で新年度を拾えているか確認する
+5. `uv run pytest`（`mjai-py`）を実行し、新年度データで未知のイベント列が出ていないか確認する
+
+### 定期的にやること
+
+- **月次**: `lake/silver/` のファイルサイズを確認する。`analysis/` の `scratch_*.ipynb` を整理・削除する。`git status`（リポジトリルートで1回）で未コミットの変更を確認する
+- **バックアップ**: `lake/` は git 管理外なので、新しい年を取り込んだタイミングなどで別途バックアップを取る
+
+---
+
+## 4. 分析のやり方
+
+### 分析方法の選択
+
+| 方法                          | 使うレイヤー | 適用場面                             | 注意点                                                                     |
+| ----------------------------- | ------------ | ------------------------------------ | -------------------------------------------------------------------------- |
+| **Polars + Silver Parquet**   | Silver       | 局・対局粒度の集計・分析（主な起点） | Dagster パイプラインでのアセット生成が前提                                |
+| **Polars + Bronze MJSON直接** | Bronze       | 探索・スキーマ開発・小サンプル確認   | 毎回全スキャン、遅い                                                       |
+| **Polars + cache Parquet**    | cache        | シャンテン数など再計算コストが高い値 | 設計はあるが未実装（計算方法も未定）                                       |
+
+**推奨**: Silver Parquetを Polars で分析するのが基本。探索段階は Bronze の MJSON で小サンプルを試す。**Gold レイヤーは設けない**方針（詳細は [`data-lake.md`](./data-lake.md) の「Goldレイヤーを作らない理由」）。
+
+### Parquetから読み込む
+
+```python
+import polars as pl
+
+# 全パーティションまとめて（source / year / month カラムが自動付与される）
+kyoku = pl.read_parquet("lake/silver/kyoku/**/*.parquet", hive_partitioning=True)
+games = pl.read_parquet("lake/silver/games/**/*.parquet", hive_partitioning=True)
+
+# scan_parquet + filter で述語プッシュダウン（大テーブル向け）
+# 注意: year は Int64。文字列と比較しないこと
+kyoku_2026 = pl.scan_parquet("lake/silver/kyoku/**/*.parquet").filter(
+    pl.col("year") == 2026
+).collect()
+```
+
+notebook から読む場合は前述の「notebook 冒頭のボイラープレート」でパスを解決する。
+
+### MJSONを直接読み込む（探索用）
+
+```python
+import json, polars as pl
+from pathlib import Path
+
+def load_mjson(path: str) -> list[dict]:
+    """.mjson は JSON Lines のプレーンテキスト（gzip ではない場合が多い）。"""
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+def load_game_events(path: str) -> pl.DataFrame:
+    return pl.DataFrame(load_mjson(path), infer_schema_length=None)
+
+# ディレクトリ一括（glob）
+def load_mjson_dir(pattern: str) -> pl.DataFrame:
+    frames = []
+    for path in Path(".").glob(pattern):
+        try:
+            frames.append(load_game_events(str(path)))
+        except Exception:
+            pass  # 不正ファイルはスキップ
+    return pl.concat(frames, how="diagonal_relaxed")
+```
+
+### 分析時の重要な注意点
+
+1. **タイル表記**: Bronze（tenhou-to-mjai出力）は `5mr`/`5pr`/`5sr`、`mjai-ts` は `0m`/`0p`/`0s`。**Silver Parquet では `0m`系に統一済み**（`pipeline/dagster_pipeline/assets.py` の `RED_FIVE_MAP`）。Bronze を直接読むときだけ変換が必要:
+   ```python
+   pai_map = {"5mr": "0m", "5pr": "0p", "5sr": "0s"}
+   df = df.with_columns(pl.col("pai").replace(pai_map).alias("pai"))
+   ```
+2. **`.mjson` の圧縮有無は混在しうる**。手元の `2026-tenho-logs/` は非圧縮だが、`tenhou-scraper package` が作る `.zip` 内のファイルは圧縮されている。判別できない場合はマジックバイトで両対応にする:
+   ```python
+   import gzip, json
+   def open_mjson(path):
+       with open(path, "rb") as f:
+           head = f.read(2)
+       return gzip.open(path, "rt", encoding="utf-8") if head == b"\x1f\x8b" else open(path, encoding="utf-8")
+   ```
+3. **`start_kyoku.tehais` は4人全員の配牌13枚が開示されている**（マスクされていない。houou 牌譜限定）。これにより手牌を復元して役を再計算できる
+4. **点数情報は `deltas` から導出する**。`kyoku` テーブルに `hora_points`/`han`/`fu` は無い（`hora` テーブルの `outcome_hora_*` を使う）。`deltas` は供託・積み棒を含む実収支
+5. **ダブロンで `hora_winners` が複数要素になる**（`List[Int64]`）。`explode` せずに `list.get(0)` で済ませると取りこぼす
+6. **`ryukyoku` の種類は区別できない**。Bronzeの`ryukyoku`イベントは`type`/`deltas`の2キーのみで流局理由を持たない。`deltas`のパターンや`junme_final`から推定するしかない
+7. **放銃者は `deltas` から特定する**（`loser`カラムは無い）。ロン時は`deltas`最小の座席。ツモ和了では意味を持たないので`hora_is_ron`で絞ること
+8. **`kyotaku`（供託）は局をまたぐ**。流局が続くと積み上がり、次の和了者の`deltas`に回収分が含まれる
+9. **データの偏り**: 天鳳データは鳳凰卓のみ（最高位クラス）。`player_names`は名前の配列でプレイヤーIDが無いため、対局をまたいだ追跡は名前一致に頼るしかない（同名別人・改名のリスク）
+
+### 典型的な分析パターン
+
+以下はすべて実データ（2026年1月分・12,188対局 / 129,179局）で実行確認済み。
+
+```python
+import polars as pl
+
+kyoku = pl.read_parquet("lake/silver/kyoku/**/*.parquet", hive_partitioning=True)
+games = pl.read_parquet("lake/silver/games/**/*.parquet", hive_partitioning=True)
+```
+
+```python
+# 終局理由の内訳（is_hora/is_ryukyokuは排他。合計が総局数に一致）
+kyoku.select(
+    pl.col("is_hora").sum().alias("hora"),          # 108,866
+    pl.col("is_ryukyoku").sum().alias("ryukyoku"),  # 20,313
+)
+
+# 和了の内訳（ツモ/ロン）
+kyoku.filter("is_hora").group_by("hora_is_ron").agg(pl.len().alias("n"))
+# True(ロン) 64,563 / False(ツモ) 44,303
+
+# 座席別の和了回数（hora_winnersはList。explodeしてダブロンを取りこぼさない）
+(
+    kyoku.filter("is_hora")
+    .explode("hora_winners")
+    .group_by("hora_winners")
+    .agg(pl.len().alias("n"))
+    .sort("hora_winners")
+)
+
+# 座席別の放銃回数
+(
+    kyoku.filter(pl.col("is_hora") & pl.col("hora_is_ron"))
+    .with_columns(pl.col("deltas").list.arg_min().alias("loser"))
+    .group_by("loser")
+    .agg(pl.len().alias("n"))
+    .sort("loser")
+)
+
+# 和了打点の分布（翻数がないのでdeltasから実収支を見る）
+h = kyoku.filter("is_hora").explode("hora_winners")
+h = h.with_columns(pl.col("deltas").list.get(pl.col("hora_winners")).alias("win_delta"))
+h.select(
+    pl.col("win_delta").mean().round(0).alias("mean"),      # 6373.0
+    pl.col("win_delta").median().alias("median"),           # 5200.0
+    pl.col("win_delta").max().alias("max"),                 # 50600
+)
+
+# 親の和了率
+(
+    kyoku.filter("is_hora")
+    .with_columns(pl.col("hora_winners").list.contains(pl.col("oya")).alias("oya_won"))
+    .select(pl.col("oya_won").mean().round(3))
+)
+# 0.277（4人中1人なので25%が基準）
+
+# リーチ人数と和了率
+(
+    kyoku.group_by("num_riichi_players")
+    .agg(pl.col("is_hora").mean().round(3).alias("hora_rate"), pl.len().alias("n"))
+    .sort("num_riichi_players")
+)
+
+# 順位別の平均最終点数（gamesのListカラムを展開）
+(
+    games.explode(["final_scores", "final_ranks"])
+    .group_by("final_ranks")
+    .agg(pl.col("final_scores").mean().round(0))
+    .sort("final_ranks")
+)
+# 1位: 42,852 / 2位: 29,539 / 3位: 20,252 / 4位: 7,304
+
+# プレイヤー名での集計（プレイヤーIDが無いため名前で紐付ける）
+(
+    games.explode(["player_names", "final_ranks"])
+    .group_by("player_names")
+    .agg(pl.len().alias("games"), pl.col("final_ranks").mean().round(3).alias("avg_rank"))
+    .filter(pl.col("games") >= 50)
+    .sort("avg_rank")
+)
+
+# 計算結果のキャッシュ（Goldレイヤーは作らないので重い集計はlake/cache/に保存）
+result.write_parquet("lake/cache/my_agg.parquet")
+```
+
+### 翻数・符・役名の再計算
+
+**Bronze の MJSON には翻数・符・役名が無い**が、`hora` Silver テーブルには `mjai.yaku`（[RiichiEnv](https://github.com/smly/RiichiEnv) 連携）による再計算済みの値が実装済みで入っている。通常の分析では自前で再計算する必要はなく、`hora` テーブルの `outcome_hora_han`/`_fu`/`_yaku`/`_points` を `outcome_hora_verified == True` で絞って使う（一致率は実測で約99.76%）。
+
+実測一致率・既知の制約・非対応ケースは [`yaku-recalculation.md`](./yaku-recalculation.md)。自分で再計算ロジックを触る場合は `mjai-py` の `mjai.yaku`（[`mjai-py/README.md`](../mjai-py/README.md)）を使う。
+
+### 推奨ライブラリ
+
+実際にインストールされているのは `polars` / `matplotlib`（ルート `pyproject.toml` の `analysis` 依存グループ）。`duckdb`/`altair` はどの `pyproject.toml` にも入っていないので、SQLで書きたい場合は別途追加が必要。
+
+```python
+import polars as pl               # データフレーム処理
+import matplotlib.pyplot as plt   # グラフ描画
+from pathlib import Path
+import json
 ```
 
 ---
 
 ## 5. トラブルシューティング
 
-| 症状                                                         | 原因                                                                                                 | 対処                                                                                                                             |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ModuleNotFoundError: No module named 'polars'`              | システムの python で実行している。`uv run` を通していない                                              | リポジトリルートで `uv run python ...` にする。notebook なら `uv run --group analysis jupyter lab` で起動したカーネルか確認       |
-| `FileNotFoundError` で Parquet が見つからない                | カレントディレクトリが想定と違う                                                                       | リポジトリルートから `uv run --group analysis jupyter lab` を使う。notebook では [ボイラープレート](#notebook-冒頭のボイラープレート)で絶対パスに解決する |
-| `KeyError: 'result_type'` / `ColumnNotFoundError: han` など  | 古い設計案のカラム名を使っている。`kyoku` テーブルには存在しない                                       | `print(df.schema)` で実カラムを確認。代替は [`data-lake.md`](./data-lake.md) の「欲しい情報 / 代わりに使うもの」表                 |
-| `警告: KyokuSchema スキーマ検証失敗:` が出るが処理は続行する | Pandera の検証失敗。警告のみで書き出しは行われる                                                       | メッセージの列名・値域を確認し、`pipeline/dagster_pipeline/silver_schema.py` の定義かデータ側のどちらが誤りかを判断する            |
-| `lake/quarantine/` にファイルが増えている                    | MJSON のパース失敗・不正行                                                                             | 中身を見て原因を確認                                                                                                              |
-| notebook のカーネルに polars / matplotlib がない             | JupyterLab を `uv run --group analysis` 経由で起動していない                                           | 起動し直す。既存カーネルの選択も確認                                                                                              |
+| 症状                                                          | 原因                                                                                        | 対処                                                                                                                                |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ModuleNotFoundError: No module named 'polars'`               | システムの python で実行している。`uv run` を通していない                                     | リポジトリルートで `uv run python ...` にする。notebook なら `uv run --group analysis jupyter lab` で起動したカーネルか確認          |
+| `FileNotFoundError` で Parquet が見つからない                 | カレントディレクトリが想定と違う                                                              | リポジトリルートから `uv run --group analysis jupyter lab` を使う。notebook では「notebook 冒頭のボイラープレート」で絶対パスに解決する |
+| `KeyError: 'result_type'` / `ColumnNotFoundError: han` など   | 古い設計案のカラム名を使っている。`kyoku` テーブルには存在しない                              | `print(df.schema)` で実カラムを確認。代替は [`data-lake.md`](./data-lake.md) の「欲しい情報 / 代わりに使うもの」表                   |
+| `警告: KyokuSchema スキーマ検証失敗:` が出るが処理は続行する  | Pandera の検証失敗。警告のみで書き出しは行われる                                              | メッセージの列名・値域を確認し、`pipeline/dagster_pipeline/silver_schema.py` の定義かデータ側のどちらが誤りかを判断する              |
+| `lake/quarantine/` にファイルが増えている                     | MJSON のパース失敗・不正行                                                                    | 中身（`.bad-json.jsonl`/`.parse-error.jsonl`）を見て原因を確認                                                                       |
+| notebook のカーネルに polars / matplotlib がない              | JupyterLab を `uv run --group analysis` 経由で起動していない                                  | 起動し直す。既存カーネルの選択も確認                                                                                                 |
 
 Dagster パイプライン実行時のエラー対処（マテリアライズ失敗時の調査方法など）は未整備（要確認）。Dagster UI の run ログを確認するのが基本になる。
-
----
-
-## 6. 日常運用のチェックリスト
-
-### 新しいデータを取り込むたび
-
-- [ ] Bronze の MJSON を用意する（`tenhou-scraper` の手順は [`pipeline.md`](./pipeline.md)）
-- [ ] Dagster UI または CLI で対象パーティションをマテリアライズする
-- [ ] `lake/quarantine/` にファイルが増えていないか確認
-
-具体的な試運転・全件実行・整合性確認の手順は新アーキテクチャに合わせて未整備（要確認）。
-
-### 月次
-
-- [ ] `lake/silver/` のファイルサイズを確認
-- [ ] `analysis/` の `scratch_*.ipynb` を整理・削除
-- [ ] 未コミットの変更を確認（`git status`、リポジトリルートで1回でよい）
-
-### 年次 / 新しい年のデータを追加するとき
-
-- [ ] 新しい年の Bronze を取得し、該当パーティションをマテリアライズする
-- [ ] 新しいパーティションが `lake/silver/*/source=tenhou/year=YYYY/` にできたことを確認
-- [ ] 複数年をまとめて読む notebook が `hive_partitioning=True` で新年度を拾えているか確認
-- [ ] `mjai-py` のテストを実行（`uv run pytest`）。新年度データで未知のイベント列が出ていないか確認
-- [ ] `lake/` のバックアップを取る（git 管理外のため）

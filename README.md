@@ -88,9 +88,7 @@ flowchart TD
 | ------------------------------------------------------------------------ | ------------------------------------------------------ |
 | [`doc/pipeline.md`](./doc/pipeline.md)                                   | 変換パイプラインの詳細と必要な追加実装                |
 | [`doc/data-lake.md`](./doc/data-lake.md)                                 | データレイクのストレージ設計                          |
-| [`doc/analysis-guide.md`](./doc/analysis-guide.md)                       | JupyterLab + Polarsによる分析手順と注意点             |
-| [`doc/operations.md`](./doc/operations.md)                               | 運用手順（コマンド集・トラブルシューティング）        |
-| [`doc/TODO.md`](./doc/TODO.md)                                           | 次にやる作業の一覧                                    |
+| [`doc/operations.md`](./doc/operations.md)                               | 運用・分析手順（セットアップ・コマンド集・分析パターン・トラブルシューティング） |
 | [`doc/yaku-recalculation.md`](./doc/yaku-recalculation.md)               | 役・翻・符の再計算（RiichiEnv連携）の設計・実測精度   |
 | [`doc/mjai-py/yaku-interface-contract.md`](./doc/mjai-py/yaku-interface-contract.md) | `mjai.yaku` モジュールのAPIリファレンス  |
 

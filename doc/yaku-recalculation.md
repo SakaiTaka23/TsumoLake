@@ -1,8 +1,10 @@
 # 翻数・符・役名の再計算（RiichiEnv 連携）
 
+> **現状（リファクタ後）**: 実装は `mjai-py` から `pipeline/dagster_pipeline/yaku/`（import パスは `dagster_pipeline.yaku`）に移動した。`mjai-py` は `pydantic` のみに依存し、`riichienv>=0.4.12` は `pipeline` の依存である。テストは `pipeline/tests/test_yaku.py` / `test_evaluate_kan.py` / `test_tiles136.py` / `test_replay_hora_context.py`。本文の「`mjai.yaku`」「`mjai/yaku/`」「`mjai-py` 側」は設計・測定当時の呼び名で、現在は `dagster_pipeline.yaku`（および状態側の `mjai.replay` の `HoraEvent`）に読み替える。最新の実測は §3-C を参照。
+
 MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イベント列から**再計算**するための設計・実装プラン。
 
-このドキュメントの数値はすべて `2026-tenho-logs/`（12,188ファイル）の先頭 2,000〜3,000 ファイルに対する実測値。
+このドキュメントの §3-A・§3-B の数値は `2026-tenho-logs/`（12,188ファイル）の先頭 2,000〜3,000 ファイルに対する、当時の実装での実測値（過去の測定。現在の値は §3-C）。
 
 ---
 
@@ -10,7 +12,7 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 
 - **役計算ライブラリを自作する必要はない。** [RiichiEnv](https://github.com/smly/RiichiEnv)（`pip install riichienv`, Apache-2.0, Rust実装）に委譲する。
 - **mjai-py を RiichiEnv に置き換えるのも違う。** RiichiEnv には Silver に必要な「1イベント1行のフラットなレコード出力」がない。**mjai-py を主、RiichiEnv を役計算エンジンとして従**に置く。
-- 実測一致率は単一和了局で **99.99%**（26,612件中26,610件）、速度 **4.6 ms/ゲーム**。ただしそれは**5つの条件フラグを mjai-py 側で自前計算した場合**で、RiichiEnv 付属のヘルパーをそのまま使うと 98.96% に落ちる。
+- 実測一致率は、探索フェーズ（過去の測定）では単一和了局で **99.99%**（26,612件中26,610件）、速度 **4.6 ms/ゲーム**。現在の実装では実データ全件で 100% 一致（§3-C）。なお探索フェーズの数値は**5つの条件フラグを mjai-py 側で自前計算した場合**で、RiichiEnv 付属のヘルパーをそのまま使うと 98.96% に落ちる。
 
 ---
 
@@ -64,9 +66,9 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 
 ## 3. 実測精度の推移
 
-検証方法は §7。単一和了の局のみを対象に、天鳳の `deltas` と**厳密一致**するかで判定した。
+**§3-A・§3-B の数値（98.96%〜99.99% / 99.76% など）はすべて過去の測定（旧実装・旧データ）で、現在の値は §3-C（単独和了 108,140 件が全件一致）。** 検証方法は §7。単一和了の局のみを対象に、天鳳の `deltas` と**厳密一致**するかで判定した。
 
-### 3-A. 探索フェーズ（MetadataInjector ベース）
+### 3-A. 探索フェーズ（MetadataInjector ベース。過去の測定・旧実装）
 
 | 構成                                  | 一致率                          |
 | ------------------------------------- | ------------------------------- |
@@ -93,9 +95,9 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 
 **注意**: 最初の測定で 42% しか出なかったのは検証側のバグ（局中に置かれたリーチ棒を供託に足していなかった）。ライブラリの精度ではない。
 
-### 3-B. mjai-py 実装後の実測結果（2026-08）
+### 3-B. mjai-py 実装後の実測結果（2026-08。過去の測定）
 
-`mjai.yaku` モジュール（`evaluate.py` + `conditions.py` + `tiles136.py`）を mjai-py に統合後の実測値。
+当時 `mjai.yaku` モジュール（`evaluate.py` + `conditions.py` + `tiles136.py`）を mjai-py に統合した直後の実測値。現在は `dagster_pipeline.yaku` に移動しており、数値は §3-C で置き換わっている。
 天鳳2026年1月分 3,000 ゲームを対象にした `test_yaku.py` の実行結果。
 
 | カテゴリ           | 一致数 / 評価数 | 一致率     |
@@ -124,20 +126,39 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 | 9X indicator の suit-cycling 未対応（riichienv が `9s→E` と計算） | 数件           | `_split_nine_indicators()` で補正済み |
 | 天鳳ローカルルール差異（MetadataInjector でも再現しない不一致）   | ~64 件中の大半 | 原理的に対応不能（§6-c 参照）         |
 
-**採用判断**: 副露あり 99.90%・全体 99.76% は実用上問題なく、**`riichienv` を役計算エンジンとして採用可能**。残留 0.24% は `outcome_hora_verified=False` で分析側から除外できる。
+**採用判断**（当時の判断）: 副露あり 99.90%・全体 99.76% は実用上問題なく、**`riichienv` を役計算エンジンとして採用可能**。残留 0.24% は `outcome_hora_verified=False` で分析側から除外できる。
+
+### 3-C. リファクタ後の実測結果（現在）
+
+大規模リファクタ（`mjai.replay` の導入、`dagster_pipeline.yaku` への移動、下記の不具合修正）後に、実データ `lake/bronze/landing/tenhou/*.mjson`（12,188ファイル）の**全件**を `build_hora_contexts` + `evaluate_hora` + `verify_against_deltas` で検証した結果。
+
+| 項目                  | 値                         |
+| --------------------- | -------------------------- |
+| 対象                  | 実データ 12,188 対局（ファイル）、うち単独和了（ダブロンを除く）108,140 件 |
+| 一致（`verified`）    | 108,140 / 108,140 = **100%** |
+| `no_win_shape`        | 0 件                       |
+
+§3-A・§3-B（99.99% / 99.76% など）は、**過去の測定（旧実装・旧データ。先頭2,000〜3,000ファイル）**で、**現在の実装の値ではない**。現在の値は上の表（単独和了 108,140 件が全件一致）。差が出た主な理由は、リファクタに伴う次の修正による。
+
+- 海底・河底の判定: 嶺上ツモも山を1枚消費する（カンのたびに王牌補充で山が1枚減る）ので、`KawaState.remaining` は全 Tsumo を数える。`is_haitei` は嶺上ツモ和了を除き、`is_houtei` は槍槓ロンを除く。嶺上ツモ後の打牌へのロンは山が空なら河底。槍槓のダブロンは両者に槍槓
+- riichienv 0.4.8〜0.4.12 のバグ（カンがちょうど2つの手で和了牌が二重化し `no_win_shape`）を `evaluate_hora` で回避している（`pipeline/dagster_pipeline/yaku/evaluate.py` のコメントと、カナリアテスト `test_riichienv_two_kan_double_win_tile_canary`（`pipeline/tests/test_evaluate_kan.py`）を参照）
+- 加槓の元ポンの検索は赤五を同一視。`remove_tehai` は手牌に無い牌を除こうとすると警告ログ（`state mismatch?`）を出して継続。`TilePool` は同一牌種の5枚目で `ValueError`
+- `hora_points`（`outcome_hora_points`）は和了者が受け取る合計の素点（積み棒・供託を含まない）を `calculate_score(min(han, 13), fu, is_oya, is_tsumo, 0).total`（`_score_han`）で計算する（以前は親ツモ0など誤りがあった）。点数計算には 13 翻で頭打ちにした翻数を使う（天鳳は倍役満なし）。一方、報告する `han`（`outcome_hora_han`）は、役満（`is_yakuman`）のみ 13 に丸め、役満でない数え役満は実際の翻数のまま（13 を超えうる。例: 合成した手（リーチ・一発・ツモ・平和・断幺九・二盃口・清一色＋ドラ6）で `han=20`・`is_yakuman=False`・親の `hora_points=48000`。実データの先頭1,500ファイルには該当例がなく、13 翻以上はすべて役満の 13 だった）
+
+> 上の 108,140 件・100% は今回の検証を実行した担当からの申し送りに基づく数値で、本ドキュメント更新時に再実行はしていない。`pipeline/tests/test_yaku.py` の `test_real_logs_match_rate` は同じ検証を先頭 300 ファイルに対して行い、`error` 0 件・不一致 0 件（しきい値 100%）を要求する（実データがなければ skip）。
 
 ---
 
 ## 4. 実装プラン
 
-`mjai-py` に `mjai.yaku` サブモジュールを追加し、`riichienv` をオプショナル依存にする計画だった。
+当初は `mjai-py` に `mjai.yaku` サブモジュールを追加し、`riichienv` をオプショナル依存にする計画だった。
 
-> **実装後の実態との差異**: `mjai-py/pyproject.toml` では `riichienv` は結局 `[project.optional-dependencies]` ではなく通常の `dependencies`（必須）として入っており、オプショナル化はされていない。`tests/yaku/test_yaku.py` は `pytest.importorskip("riichienv")` で未インストール時をスキップする前提のままなので、設計意図とパッケージ定義が不一致になっている（詳細: [`doc/mjai-py/yaku-interface-contract.md`](./mjai-py/yaku-interface-contract.md)）。
+> **実装後の実態**: 実装は最終的に `pipeline/dagster_pipeline/yaku/` に置かれ、`riichienv>=0.4.12` は `pipeline/pyproject.toml` の通常の `dependencies`（必須）。`mjai-py` は `riichienv` に依存しない。テスト（`pipeline/tests/test_yaku.py`）は `pytest.importorskip("riichienv")` を残しているが、pipeline では必須依存なので実際にスキップされることはない（API は [`doc/mjai-py/yaku-interface-contract.md`](./mjai-py/yaku-interface-contract.md)）。以下のツリーは当初の計画で、現在のパスは `pipeline/dagster_pipeline/yaku/`。
 
 ```
 mjai-py/
-├── pyproject.toml                    # 計画: [project.optional-dependencies] yaku = ["riichienv>=0.4.8"]（実際は未実施、通常依存のまま）
-└── src/mjai/yaku/
+├── pyproject.toml                    # 計画: [project.optional-dependencies] yaku = ["riichienv>=0.4.8"]（実際は未実施。現在は pipeline/pyproject.toml の依存 riichienv>=0.4.12）
+└── src/mjai/yaku/                    # （計画時のパス。現在は pipeline/dagster_pipeline/yaku/）
     ├── __init__.py                   # public: evaluate_hora()
     ├── tiles136.py                   # Step 1: 表記変換 + TilePool
     ├── conditions.py                 # Step 2: 条件フラグの導出
@@ -217,7 +238,7 @@ class FixedInjector(_Base):
 | `rinshan`（嶺上開花）           | `self.is_rinshan` は代入されるが `rinshan=self.is_rinshan if is_tsumo else False` の経路で実際には発火していなかった | `KyokuState.is_chankan_rinshan` かつツモ和了                                                                                           |
 | `ippatsu`（一発）               | **上流は正しい**（`ippatsu_eligible`）。修正不要                                                                     | `KyokuState.riichi_players[].is_ipatsu` — 既に実装済み                                                                                  |
 | `double_riichi`（ダブルリーチ） | **和了時点**の `is_first_round_of_kyoku` から計算しているため、和了自体が第1巡でないと発火しない = ほぼ機能しない    | `KyokuState.riichi_players[].is_double_riichi` — **既に正しく実装済み**（`_is_double_riichi` を `reach_accepted` の時点で確定させている） |
-| `chankan`（槍槓）               | `self.is_chankan` を渡してはいるが、そもそも和了牌の特定に失敗する（→ §5）                                           | `kakan` の直後の `hora` かどうかで判定可能                                                                                             |
+| `chankan`（槍槓）               | `self.is_chankan` を渡してはいるが、そもそも和了牌の特定に失敗する（→ §5）                                           | その和了が加槓に対するロンか（`HoraEvent` が直近の `dahai` / `kakan` を `ron_source` として保持し、それが `kakan` なら槍槓。ダブロンの2人目でも付く）                                                                                             |
 | `player_wind` / `round_wind`    | —                                                                                                                    | `KyokuState.wind(pid)` / `bakaze`                                                                                                      |
 | `riichi_sticks` / `honba`       | —                                                                                                                    | `KyokuState.kyotaku` / `honba`                                                                                                         |
 
@@ -249,7 +270,7 @@ def evaluate_hora(hand_136, melds, win_tile_136, dora_136, ura_136, cond) -> Win
 
 | フィールド              | 型            | 内容                                     |
 | ----------------------- | ------------- | ---------------------------------------- |
-| `outcome_hora_han`      | `int \| null` | 翻数。評価失敗時は null                  |
+| `outcome_hora_han`      | `int \| null` | 翻数。役満は13に丸める。数え役満は13超もありうる。評価失敗（`YakuResult.error`）時は null |
 | `outcome_hora_fu`       | `int \| null` | 符数                                     |
 | `outcome_hora_yaku`     | `list[str]`   | 役名（`Yaku.name` の日本語）。失敗時は空 |
 | `outcome_hora_points`   | `int \| null` | 素点（供託・積み棒を含まない）           |
@@ -265,7 +286,7 @@ def evaluate_hora(hand_136, melds, win_tile_136, dora_136, ura_136, cond) -> Win
 - `kyoku` とは `(game_id, bakaze, kyoku, honba)` で JOIN する
 - 重複排除キーは `(game_id, bakaze, kyoku, honba, actor)`
 
-役カラムが埋まらない場合の縮退設計は実際には「`riichienv` がオプショナル依存だから」ではなく（`mjai-py/pyproject.toml` では必須依存のまま）、`pipeline/dagster_pipeline/to_records.py` の `_yaku_available` フラグによる機能検出。import に失敗した場合だけ役カラムが全 `null` になり、それ以外のカラムは正常に出力される。`bronze_to_silver.py` は存在しない（Dagsterの `@asset` に置き換わった）。
+役カラムが埋まらない場合の縮退設計: 現在は `riichienv` が pipeline の必須依存で、`_yaku_available` のような機能検出フラグは無い。`pipeline/dagster_pipeline/to_records.py` が1和了ごとに `evaluate_hora` を呼び、評価に失敗した場合（`evaluate_hora` は例外を投げず `YakuResult.error` に理由を入れて返す）は、警告ログを出さず、その行の `outcome_hora_han` / `fu` / `points` が `null`、`outcome_hora_yaku` が空リスト `[]`（`null` ではない）、`outcome_hora_verified=False` になって継続する。`to_records.py` には `evaluate_hora` / `verify_against_deltas` が予期せず例外を投げた場合に警告ログを出して継続する防御的な `except` もあるが、両関数とも内部で例外を捕捉するため通常は到達しない。`bronze_to_silver.py` は存在しない（Dagsterの `@asset` に置き換わった）。
 
 ---
 
@@ -285,7 +306,7 @@ Step 2 の表のうち `haitei` / `houtei` / `rinshan` / `ippatsu` / `double_rii
 
 `MetadataInjector` は「ロンなら直前の `dahai` の牌」で和了牌を決める。槍槓は**加槓の牌でロンする**ので、この経路では和了牌が見つからず評価が丸ごと失敗する（3,000ゲーム中4件）。
 
-mjai-py 側では `hora` の直前イベントが `kakan` なら **`kakan.pai` を和了牌とし `chankan=True` を立てる**。これは `KyokuState._last_pai` を `kakan` でも更新すれば済む（現状 `dahai` / `tsumo` でしか更新していない）。
+mjai-py 側では、ロンの和了牌を「直近の `dahai` / `kakan` の牌」とし、それが `kakan` なら **`kakan.pai` を和了牌とし `chankan=True` を立てる**。現在の実装（`mjai.replay.HoraEvent` / `is_chankan`）は `hora` の直前イベントを見るのではなく、`KyokuReplay` が直近の `dahai` / `kakan` を `ron_source` として `hora` を挟んでも保持するので、槍槓のダブロンでは2人目の和了にも `chankan=True` と同じ `kakan.pai` が付く。（当初案は `KyokuState._last_pai` を `kakan` でも更新する方式だったが、実装は `ron_source` 方式に置き換わっている。）
 
 ### (d) 多重カンを含むツモ和了での和了牌の特定
 
@@ -378,10 +399,10 @@ elif ev["type"] == "reach_accepted":
 
 推奨する回帰テストの形:
 
-- `mjai-py/tests/test_yaku.py` — 実ログ 3,000ファイルを流し、一致率が **99.7% を下回ったら失敗**（実装済み）
-  - 閾値を 99.9% にしない理由: 天鳳ローカルルール差異による残留 ~0.24% が存在し、riichienv 外からは修正不能（§6-c）
+- `pipeline/tests/test_yaku.py` の `test_real_logs_match_rate` — 実データ（`lake/bronze/landing/tenhou`、先頭300ファイル、決定的）の単独和了で、`evaluate_hora` の error 0 件・`verify_against_deltas` 不一致 0 件（しきい値100%）を要求する（実装済み）。加えて、各局の和了コンテキスト件数がイベント列の和了件数と一致しない場合は、その局を除外せずアサート失敗にする（局数の不一致も同様）。当初は「3,000ファイルで一致率 99.7% 未満なら失敗」だったが、§3-C の通り現在は全件一致なので100%に引き上げた
+  - 当初 99.9% にしなかった理由（天鳳ローカルルール差異による残留 ~0.24%）は、§3-B の測定当時の不具合が解消された現在は該当しない
 - 役満・槍槓・嶺上開花・海底摸月・ダブルリーチの各1局を最小フィクスチャとして `tests/fixtures/` に固定（未実装）
-- `riichienv` 未インストール時は `pytest.importorskip` でスキップ
+- `riichienv` 未インストール時は `pytest.importorskip` でスキップ（pipeline では必須依存のため通常は発生しない）
 
 **panic を捕まえるには `BaseException` を使う。** PyO3 の Rust panic は通常の `Exception` を継承しない経路で飛んでくるため、`except Exception` では抜けていく。
 
@@ -393,18 +414,20 @@ elif ev["type"] == "reach_accepted":
 
 `data-lake.md` / `operations.md` は `lake/cache/shanten` の生成に **mjai-ts (Node.js) の呼び出し**を前提にしているが、役計算のために `riichienv` を入れるなら**同じ依存でシャンテン数も計算できる**。Node.js プロセス起動のオーバーヘッドがなくなるため、全局処理の見積もり（数時間）は大幅に短縮できる見込み。役計算の実装が済んだら、`pipeline/compute_shanten.py` の設計を mjai-ts 前提から `riichienv` 前提に切り替えることを検討する。
 
+> **実装後**: これは `pipeline/dagster_pipeline/shanten.py`（`dagster_pipeline.shanten`、旧 `mjai.shanten`）と Silver の `shanten` アセットとして実装済み（[`data-lake.md`](./data-lake.md) の `shanten/` テーブル）。`compute_shanten.py` は作られていない。
+
 ---
 
 ## 9. 作業順序
 
 | 順  | 作業                                                                             | 状態                           |
 | --- | -------------------------------------------------------------------------------- | ------------------------------ |
-| 1   | `riichienv` を optional dependency に追加（`uv add --optional yaku riichienv`）  | ❌ 実態は通常依存のまま（`mjai-py/pyproject.toml`） |
-| 2   | `mjai/yaku/tiles136.py`（`TilePool` + 表記変換）                                 | ✅ 完了                        |
+| 1   | `riichienv` を optional dependency に追加（`uv add --optional yaku riichienv`）  | ❌ 実施せず。`pipeline/pyproject.toml` の通常依存（`riichienv>=0.4.12`） |
+| 2   | `mjai/yaku/tiles136.py`（現 `dagster_pipeline/yaku/tiles136.py`）（`TilePool` + 表記変換）                                 | ✅ 完了                        |
 | 3   | `KyokuState._last_pai` を `kakan` でも更新（槍槓の和了牌）                       | ✅ 完了                        |
-| 4   | `mjai/yaku/conditions.py`（海底/河底の嶺上補正・槍槓判定。他は既存フラグを流用） | ✅ 完了                        |
-| 5   | `mjai/yaku/evaluate.py`（`HandEvaluator` 呼び出し + 役満丸め + 裏ドラゲート）    | ✅ 完了（9X cycling 補正含む） |
-| 6   | `tests/test_yaku.py`（実ログ3,000件で一致率 ≥99.7%）                             | ✅ 完了・PASS                  |
+| 4   | `mjai/yaku/conditions.py`（現 `dagster_pipeline/yaku/conditions.py`）（海底/河底の嶺上補正・槍槓判定。他は既存フラグを流用） | ✅ 完了                        |
+| 5   | `mjai/yaku/evaluate.py`（現 `dagster_pipeline/yaku/evaluate.py`）（`HandEvaluator` 呼び出し + 役満丸め + 裏ドラゲート）    | ✅ 完了（9X cycling 補正含む） |
+| 6   | `test_yaku.py`（現 `pipeline/tests/test_yaku.py`。当初は実ログ3,000件で一致率 ≥99.7%、現在は先頭300件で100%） | ✅ 完了・PASS                  |
 | 7   | `to_records.py` に `outcome_hora_*` を追加（`outcome_hora_verified` を忘れない） | ✅ 完了                        |
 | 8   | `hora` テーブルをSilverに追加                                                    | ✅ 完了（Dagsterの `hora` アセット、`pipeline/dagster_pipeline/assets.py`） |
 

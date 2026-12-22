@@ -101,7 +101,10 @@ for s in ("両面", "嵌張", "辺張", "シャンポン", "単騎"):
 
 ## 3. 抽出方式・キャッシュ設計
 
-### mjai-py の GameState/process_game を使わない理由
+### mjai-py の GameState / `dagster_pipeline.processor.process_game` を使わない理由
+
+（`process_game` は `mjai-py` から `pipeline/dagster_pipeline/processor.py` に移動した。以下の評価は当時のもので、リファクタ後は `mjai.replay` の `GameReplay` が再生プリミティブになっている）
+
 
 - `game_to_action_records` は全イベントを1行化する重量級の処理
 - 今回必要なのはリーチ1件1行のごく限られた情報

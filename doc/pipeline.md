@@ -45,15 +45,19 @@ tenhou-scraper package --input mjai/ --output houou-YYYY.zip
 
 変換スクリプトはリポジトリルートの `pipeline/` ディレクトリに配置する。`mjai-py` ライブラリ内には含めない。
 
-理由: パス設計・パーティション構成・バリデーション戦略はプロジェクト固有の設定であり、汎用ライブラリ（mjai-py）に埋め込むべきでない。ライブラリはパース・変換ロジックのみを担い、I/O は pipeline/ スクリプト側が責任を持つ。
+理由: パス設計・パーティション構成・バリデーション戦略はプロジェクト固有の設定であり、汎用ライブラリ（mjai-py）に埋め込むべきでない。ライブラリ（`mjai-py`）はパース・状態管理・再生（`mjai.replay`）のみを担い（依存は `pydantic` のみ）、役計算・シャンテン計算・games/kyoku の集計（`process_game`）・レコード生成と I/O は pipeline/ 側が責任を持つ。
 
 ```
 TsumoLake/
-├── mjai-py/                              # パーサー・変換ロジック（ライブラリ）
+├── mjai-py/                              # パーサー・状態管理・再生（GameReplay）ライブラリ（pydantic のみに依存）
 ├── pipeline/                             # Bronze→Silver 変換（Dagster, パッケージ名 dagster_pipeline）
 │   └── dagster_pipeline/
 │       ├── assets.py                     # games/kyoku/hora/actions/kawa/shanten の @asset 定義
-│       ├── to_records.py                 # mjai-py の状態 → list[dict] 変換
+│       ├── to_records.py                 # mjai.replay 上の hora/dahai/kawa/shanten/actions レコード生成（list[dict]）
+│       ├── processor.py                  # process_game / GameResult / KyokuResult / HoraInfo（games/kyoku の集計。旧 mjai.process_game）
+│       ├── observers.py                  # KyokuStats（junme / kan_count / naki_calls / riichi_index などの分析用派生値）
+│       ├── yaku/                         # 役・翻・符の再計算（evaluate_hora など。riichienv 連携。旧 mjai.yaku）
+│       ├── shanten.py                    # シャンテン数・有効牌（riichienv 連携。旧 mjai.shanten）
 │       ├── silver_schema.py              # Pandera DataFrameModel 定義
 │       ├── io_managers.py                # Parquet 書き出し（パーティションごとに個別ファイル）
 │       ├── partitions.py                 # daily/monthly パーティション定義
@@ -65,3 +69,5 @@ TsumoLake/
 │   └── cache/                            # ノートブックの中間テーブル（パイプライン管理外）
 └── doc/
 ```
+
+テスト: `cd pipeline && uv run pytest`（yaku / shanten / processor / observers / to_records / assets のテストは `pipeline/tests/`）、`cd mjai-py && uv run pytest`（パーサー・State・replay）。ルートで `uv sync --all-packages` したうえで `uv run pytest` すると両方走る（素の `uv sync` では pipeline の依存が入らず失敗する。詳細は `operations.md` の「環境セットアップ」）。

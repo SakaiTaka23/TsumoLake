@@ -20,7 +20,7 @@
 | `analysis/`  | Jupyter notebook（`.ipynb`）・分析用アドホックスクリプト  | uv workspace のメンバー。**notebook はここに置く。`pipeline/` に置かない** |
 | `lake/`      | Bronze / Silver / quarantine のデータ                        | git管理しない（`.gitignore` 済み・サイズ大）。再生成可能                   |
 | `doc/`       | 設計・運用ドキュメント                                     |                                                                              |
-| `mjai-py/`   | パース・変換ライブラリ                                      | uv workspace のメンバー                                                     |
+| `mjai-py/`   | パース・状態管理・再生（`mjai.replay`）ライブラリ（`pydantic` のみに依存） | uv workspace のメンバー。役計算・シャンテン計算・`process_game` は `pipeline/dagster_pipeline/` にある |
 
 **notebook を `pipeline/` と分ける理由**: notebook は実行順序に依存し差分も読みにくい「探索の成果物」であり、`pipeline/` は再現性が要求される「バージョン管理すべきコード」。notebook で書いた処理を継続的に使いたくなったら `pipeline/` に昇格させる。
 
@@ -34,9 +34,12 @@ Python 依存はルートの `pyproject.toml` が uv workspace として束ね�
 
 ```bash
 cd /Users/fumi/Downloads/TsumoLakeProject/TsumoLake
-uv sync                    # workspace全体の依存をインストール
-uv run pytest              # 動作確認（mjai-py のテスト）
+uv sync --all-packages     # workspace全体（mjai-py / pipeline / analysis）の依存をインストール
+uv run pytest              # 動作確認（ルートから実行すると mjai-py と pipeline の両方のテストが走る）
+# 個別に実行する場合: cd mjai-py && uv run pytest / cd pipeline && uv run pytest（上の sync 済みであること）
 ```
+
+注意: `--all-packages` なしの `uv sync` はルートパッケージの依存（`mjai-py` / `polars` など）しか入れず、`pipeline` の依存（`dagster` / `riichienv`）が入らない。この状態の `uv run pytest` は pipeline のテスト収集時に `ModuleNotFoundError: dagster` で失敗する。また `pipeline` には dev グループがなく、`pytest` はルートの dev グループから入るため、クリーン環境で sync なしに `cd pipeline && uv run pytest` を打つと `pytest` が見つからず失敗する（その場合は `uv run --all-packages pytest`）。
 
 分析用の依存（`jupyterlab` / `matplotlib`）はルートの `[dependency-groups] analysis` に定義されている。**`duckdb` / `altair` はこの workspace のどこにも依存として存在しない**（SQLで書きたい場合は別途 `uv add --group analysis duckdb` などで追加すること）。
 
@@ -115,10 +118,22 @@ uv run dagster asset materialize -m dagster_pipeline --select silver/shanten --p
 
 ### スキーマや役計算ロジックを変更したとき
 
-1. `pipeline/dagster_pipeline/silver_schema.py` / `to_records.py` / `mjai-py` の `mjai.yaku` を変更する
-2. `uv run pytest`（`mjai-py`）・`cd pipeline && uv run pytest` を実行してテストを通す
-3. 変更が既存データの再計算を必要とする場合、対象パーティションを再マテリアライズする（`dagster asset materialize` で同じパーティションキーを指定すれば上書きされる）
-4. 役計算（`mjai.yaku`）を変えた場合は `mjai-py/tests/yaku/test_yaku.py` の実ログ回帰テスト（一致率 ≥99.7%）を再実行する
+1. `pipeline/dagster_pipeline/silver_schema.py` / `to_records.py` / `yaku/`（`dagster_pipeline.yaku`。旧 `mjai.yaku`）/ `shanten.py` / `processor.py` / `observers.py` を変更する。`mjai-py` の `mjai.replay` / `mjai.state` を変えた場合も、それを使う `to_records.py` の出力が変わりうる
+2. （`uv sync --all-packages` 済みで）`cd pipeline && uv run pytest`（yaku / shanten / processor / observers / to_records のテストは `pipeline/tests/` にある）と `cd mjai-py && uv run pytest`（パーサー・State・replay）を実行してテストを通す。ルートで `uv run pytest` すれば両方走る
+3. 変更が既存データの再計算を必要とする場合、対象パーティションを再マテリアライズする（`dagster asset materialize` で同じパーティションキーを指定すれば上書きされる）。どの変更がどのアセットに効くかは、`to_records.py` の各 `game_to_*_records` と `assets.py` の対応から次のとおり（`kyoku` / `games` は `processor.py` の `process_game` の結果、それ以外は `GameReplay` を `to_records.py` が直接再生して作る）:
+
+   | 変更した箇所 | 再マテリアライズするアセット | 根拠（影響する列） |
+   |---|---|---|
+   | `yaku/`（役・翻・符・点数、`_score_han`、`verify_against_deltas`） | `silver/hora` **と `silver/actions`** | `game_to_hora_records` / `game_to_action_records` がどちらも `evaluate_hora` を呼ぶ。`hora` の `outcome_hora_*`（han / fu / yaku / points / verified）と、`actions` の `action_type = hora` の行の `outcome_hora_*` |
+   | `HoraEvent` の和了コンテキスト（`hora_tile` の決め方、海底・河底・槍槓・嶺上・一発、`tehai` / `fuuros` / ドラ・裏ドラ、`deltas`）を含む `mjai.replay` の変更 | `silver/hora` / `silver/actions` / **`silver/kyoku`** / `silver/games`（`ura_dora_markers` 等） | `hora_tile` は `hora` テーブルだけでなく `kyoku` テーブルの `hora_tile` / `hora_is_ron` / `hora_winners` も `process_game` が `HoraEvent` から作る。ダブロンの裏ドラも `kyoku.ura_dora_markers` に出る |
+   | `processor.py`（最終順位の同点処理、ダブロンの `ura_dora_markers`、`KyokuResult` の集計列） | `silver/games` / `silver/kyoku` | `game_to_kyoku_records` は `GameResult.kyoku_results` だけを読む。`hora` は `events` があれば `processor` の結果を使わない |
+   | `shanten.py` / `wait_core.py` | `silver/shanten`（`shanten.py`）/ `silver/hora`（`wait_core.py` は `hora_hand` / `wait_tiles` / `wait_type`） | `shanten.py` の `best_ukeire_*` の和了形の扱いを変えた場合、和了形（`shanten_before = -1`）の打牌前手牌で以前は `ValueError` になっていた対局が生成されるようになったため、旧版で作った月は再マテリアライズする |
+   | `observers.py`（`KyokuStats` の `junme` / `riichi_index` / `naki_calls` など） | `silver/actions` / `silver/kawa`（`process_game` でも `KyokuStats` を使うため `silver/games` / `silver/kyoku` の `junme_final` 等にも影響しうる） | `actions` の `junme` / `actor_riichi_index`、`kawa` の鳴き情報など |
+   | `to_records.py` の `game_to_kawa_records` / `game_to_action_records` / `game_to_shanten_records` | それぞれ `silver/kawa` / `silver/actions` / `silver/shanten` | 1対1で対応 |
+   | `mjai.state` / `mjai.replay` 全般（State の計算ミス修正など） | 影響を受ける列を持つアセットすべて（迷ったら全アセット） | 全アセットが `GameReplay` / `GameState` の上に構築されている |
+
+   - `actions` は daily パーティション、それ以外は monthly パーティション。`yaku/` を直したのに `silver/hora` だけ再作成すると、同じ和了の `hora.outcome_hora_*` と `actions.outcome_hora_*` が食い違うので、必ず両方を同じ期間分作り直す。
+4. 役計算を変えた場合は `pipeline/tests/test_yaku.py` の実ログ回帰テスト（`lake/bronze/landing/tenhou` の先頭300ファイルの単独和了で、`evaluate_hora` の error 0 件・`verify_against_deltas` 不一致 0 件）を再実行する（実データが無い環境では skip される）
 
 ### 分析を始めるとき
 
@@ -195,7 +210,7 @@ uv run --group analysis jupyter nbconvert --clear-output --inplace analysis/*.ip
 2. 該当パーティションをマテリアライズする
 3. `lake/silver/*/source=tenhou/year=YYYY/` に新しいパーティションができたことを確認する
 4. 複数年をまとめて読む notebook が `hive_partitioning=True` で新年度を拾えているか確認する
-5. `uv run pytest`（`mjai-py`）を実行し、新年度データで未知のイベント列が出ていないか確認する
+5. `uv run pytest`（ルートで実行。`uv sync --all-packages` 済みであること）を実行し、新年度データで未知のイベント列が出ていないか確認する
 
 ### 定期的にやること
 
@@ -370,9 +385,9 @@ result.write_parquet("lake/cache/my_agg.parquet")
 
 ### 翻数・符・役名の再計算
 
-**Bronze の MJSON には翻数・符・役名が無い**が、`hora` Silver テーブルには `mjai.yaku`（[RiichiEnv](https://github.com/smly/RiichiEnv) 連携）による再計算済みの値が実装済みで入っている。通常の分析では自前で再計算する必要はなく、`hora` テーブルの `outcome_hora_han`/`_fu`/`_yaku`/`_points` を `outcome_hora_verified == True` で絞って使う（一致率は実測で約99.76%）。
+**Bronze の MJSON には翻数・符・役名が無い**が、`hora` Silver テーブルには `dagster_pipeline.yaku`（[RiichiEnv](https://github.com/smly/RiichiEnv) 連携。旧 `mjai.yaku`）による再計算済みの値が実装済みで入っている。通常の分析では自前で再計算する必要はなく、`hora` テーブルの `outcome_hora_han`/`_fu`/`_yaku`/`_points` を `outcome_hora_verified == True` で絞って使う（一致率は、実データ12,188対局の単独和了108,140件の全件検証で100%。過去の測定では約99.76%だった。詳細は [`yaku-recalculation.md`](./yaku-recalculation.md) §3-C）。
 
-実測一致率・既知の制約・非対応ケースは [`yaku-recalculation.md`](./yaku-recalculation.md)。自分で再計算ロジックを触る場合は `mjai-py` の `mjai.yaku`（[`mjai-py/README.md`](../mjai-py/README.md)）を使う。
+実測一致率・既知の制約・非対応ケースは [`yaku-recalculation.md`](./yaku-recalculation.md)。自分で再計算ロジックを触る場合は `pipeline/dagster_pipeline/yaku/`（API: [`mjai-py/yaku-interface-contract.md`](./mjai-py/yaku-interface-contract.md)。再生プリミティブ `GameReplay` は [`mjai-py/README.md`](../mjai-py/README.md)）を使う。
 
 ### 推奨ライブラリ
 

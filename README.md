@@ -24,7 +24,7 @@ flowchart TD
         B_FILES["{game_id}.mjson"]
     end
 
-    subgraph PIPELINE["pipeline/dagster_pipeline（Dagster assets, mjai-py利用）"]
+    subgraph PIPELINE["pipeline/dagster_pipeline（Dagster assets, mjai-py + riichienv利用）"]
         VALIDATE["① Pydantic v2\n行バリデーション"]
         NORMALIZE["② タイル表記正規化\n5mr → 0m など"]
         PANDERA["③ Pandera\nDataFrame スキーマ検証"]
@@ -35,7 +35,7 @@ flowchart TD
     subgraph SILVER["Silver   lake/silver/   — Hive パーティション Parquet"]
         S_GAMES["games/\n対局粒度（monthly）"]
         S_KYOKU["kyoku/\n局粒度（monthly）"]
-        S_HORA["hora/\n和了粒度（monthly, mjai.yaku連携）"]
+        S_HORA["hora/\n和了粒度（monthly, dagster_pipeline.yaku連携）"]
         S_ACTIONS["actions/\n行動粒度（daily）"]
     end
 
@@ -90,7 +90,7 @@ flowchart TD
 | [`doc/data-lake.md`](./doc/data-lake.md)                                 | データレイクのストレージ設計                          |
 | [`doc/operations.md`](./doc/operations.md)                               | 運用・分析手順（セットアップ・コマンド集・分析パターン・トラブルシューティング） |
 | [`doc/yaku-recalculation.md`](./doc/yaku-recalculation.md)               | 役・翻・符の再計算（RiichiEnv連携）の設計・実測精度   |
-| [`doc/mjai-py/yaku-interface-contract.md`](./doc/mjai-py/yaku-interface-contract.md) | `mjai.yaku` モジュールのAPIリファレンス  |
+| [`doc/mjai-py/yaku-interface-contract.md`](./doc/mjai-py/yaku-interface-contract.md) | `dagster_pipeline.yaku` モジュールのAPIリファレンス（旧 `mjai.yaku`）  |
 
 ## 既存のデータセット
 

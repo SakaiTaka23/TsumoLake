@@ -16,8 +16,8 @@ TsumoLake 自体は単一のgitリポジトリで、ルートの `pyproject.toml
 
 ```
 TsumoLake/
-├── mjai-py/           # MJAIパーサー・ゲーム状態管理・役計算（riichienv連携）ライブラリ
-├── pipeline/           # Dagsterベースの Bronze → Silver 変換（パッケージ名 dagster_pipeline）
+├── mjai-py/           # MJAIパーサー・ゲーム状態管理・再生（GameReplay）ライブラリ（pydantic のみに依存）
+├── pipeline/           # Dagsterベースの Bronze → Silver 変換（パッケージ名 dagster_pipeline）。役計算・シャンテン計算（riichienv 依存）もここ
 ├── analysis/           # JupyterLab notebook（+ matplotlib）
 ├── doc/               # 設計ドキュメント・分析ガイド
 │   ├── pipeline.md        # データ変換パイプラインの詳細
@@ -30,14 +30,22 @@ TsumoLake/
 
 ### `mjai-py/`（Python ライブラリ）
 
-- MJAIフォーマット（`.mjson`）のパーサー、イベント駆動のゲーム状態管理、`process_game()` による対局処理
-- `mjai.yaku`: `riichienv` 連携による和了の役・翻・符の再計算
-- `mjai.shanten`: `riichienv` 連携によるシャンテン数・有効牌（理論枚数・見え枚数）の計算
+- MJAIフォーマット（`.mjson`）のパーサー（`parser/`: `parse_mjson_lines`）、イベント型（`types/`）、ルール上の状態のみを持つイベント駆動のゲーム状態管理（`state/`: `GameState` と Score/Kyoku/Dora/Kawa/Tehai の各 State）
+- `mjai.replay`: 再生プリミティブ `GameReplay` > `KyokuReplay` > `ReplayStep` と `HoraEvent`。観測側は State を読み取り専用で参照する
+- 依存は `pydantic` のみ。`riichienv` には依存しない。役計算・シャンテン計算・`process_game()`（games/kyoku の集計）は pipeline 側に移動した
 - 詳細は `mjai-py/README.md` を参照
 
 ### `pipeline/`（Dagster, Python パッケージ名 `dagster_pipeline`）
 
 - Bronze（天鳳MJSON）→ Silver（Parquet）の変換を Dagster アセットとして実装
+- モジュール構成（`pipeline/dagster_pipeline/`）:
+  - `processor.py`: `process_game()` / `GameResult` / `KyokuResult` / `HoraInfo`（games/kyoku の集計。旧 `mjai.process_game`）
+  - `observers.py`: `KyokuStats`（`junme` / `kan_count` / `naki_calls` / `riichi_index` などの分析用派生値）
+  - `yaku/`: `evaluate_hora` など和了の役・翻・符の再計算（`riichienv` 連携。旧 `mjai.yaku`）
+  - `shanten.py`: シャンテン数・有効牌の計算（`riichienv` 連携。旧 `mjai.shanten`）
+  - `wait_core.py`: 待ち形計算
+  - `to_records.py`: hora/dahai/kawa/shanten/actions のレコード生成（すべて `mjai.replay` の上に実装）
+  - `assets.py` / `silver_schema.py` / `io_managers.py` / `partitions.py`: Dagster アセット・スキーマ・書き出し・パーティション
 - アセット: `games` / `kyoku` / `hora` / `kawa` / `shanten`（monthly パーティション） / `actions`（daily パーティション）。アセットキーは `silver/<name>`
 - 起動: `cd pipeline && uv run dagster dev -m dagster_pipeline`
 
@@ -63,12 +71,13 @@ TsumoLake/
 
 ### mjai-py
 
-- `uv sync` → `uv run pytest`（詳細は `mjai-py/README.md`）
-- `riichienv` は現状 `mjai-py/pyproject.toml` の必須依存
+- テストはリポジトリルートで `uv sync --all-packages` → `uv run pytest`（mjai-py と pipeline の両方が走る）。`mjai-py` 単体なら `cd mjai-py && uv run pytest`（詳細は `mjai-py/README.md`）。ルートの素の `uv sync` は pipeline の依存（dagster など）を入れないため、pipeline のテストは収集時にエラーになる
+- `mjai-py` は `pydantic` のみに依存する（`riichienv` は pipeline の依存。`pipeline/pyproject.toml` で `riichienv>=0.4.12`）
+- yaku / shanten / processor / observers / to_records のテストは `pipeline/tests/` にある
 
 ### pipeline
 
-- `cd pipeline && uv run pytest`
+- 事前にルートで `uv sync --all-packages` を実行したうえで `cd pipeline && uv run pytest`（クリーン環境で事前 sync なしなら `uv run --all-packages pytest`。pipeline 自身は pytest を依存に持たず、ルートの dev グループから入る）。`test_realdata.py` は `mjai-py/tests/fixtures/` の .mjson を使う）
 - `TSUMOLAKE_BRONZE_ROOT` / `TSUMOLAKE_QUARANTINE_ROOT` / `TSUMOLAKE_LAKE_ROOT` 環境変数でパスを切り替え可能（デフォルトはいずれもリポジトリルートの `lake/` 配下）
 
 ## MJAIフォーマット規約

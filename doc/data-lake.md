@@ -45,7 +45,7 @@ TsumoLakeの主なユースケース（局統計・役頻度・打牌分析な�
 
 - 毎回待ちたくない定番クエリのキャッシュ
 
-シャンテン数・有効牌は当初 mjai-ts（Node.js）を呼ぶ重い計算として cache の候補にしていたが、`riichienv`（Rust 実装、mjai-py の既存依存）で 1 打牌あたり約 0.16 ms で計算できるため、Silver の `shanten` テーブルとして Dagster パイプラインで生成している。
+シャンテン数・有効牌は当初 mjai-ts（Node.js）を呼ぶ重い計算として cache の候補にしていたが、`riichienv`（Rust 実装、pipeline の依存。`riichienv>=0.4.12`）で 1 打牌あたり約 0.16 ms で計算できるため、Silver の `shanten` テーブルとして Dagster パイプラインで生成している。
 
 「Gold」という名前を使わず `lake/cache/` と呼ぶことで、「分析の起点となる正規化済みテーブル（Silver）」と「再計算コスト削減のためのキャッシュ」の違いを明確にする。
 
@@ -118,7 +118,7 @@ lake/
 │
 └── quarantine/                       # ✓ バリデーション失敗（ファイル単位）
     └── tenhou/YYYY/{game_id}.bad-json.jsonl    # JSON構文不正行のみ退避
-    └── tenhou/YYYY/{game_id}.parse-error.jsonl # parse_mjson_lines/process_game 失敗時はファイル全体を退避
+    └── tenhou/YYYY/{game_id}.parse-error.jsonl # parse_mjson_lines/process_game（`dagster_pipeline.processor`）失敗時はファイル全体を退避
 ```
 
 `meta/processed_ids.txt` は旧 `bronze_to_silver.py` 時代の増分処理ファイルで、現在のDagsterパイプラインには対応する仕組みが無い（パーティションのマテリアライズ状態はDagster自身が追跡する）。
@@ -160,7 +160,7 @@ lake/
 
 同様に `ryukyoku` イベントも `type` / `deltas` の**2キーのみ**で、流局理由（九種九牌・四槓散了など）は含まれない（1,319件で確認。3,000ファイル / 4,975件の再確認でもキーは `type` / `deltas` のみ）。
 
-ただし `han` / `fu` / `yaku` / `hora_points` については、**イベント列から再計算できる**。houou 牌譜の `start_kyoku.tehais` は4人全員の配牌が開示されているため（2,000ファイルの全 `start_kyoku` で確認、マスクは0件）、手牌を復元して役計算にかけられる。[RiichiEnv](https://github.com/smly/RiichiEnv) を使った実測一致率は単一和了局で **99.99%**（詳細は [`yaku-recalculation.md`](./yaku-recalculation.md)）。
+ただし `han` / `fu` / `yaku` / `hora_points` については、**イベント列から再計算できる**。houou 牌譜の `start_kyoku.tehais` は4人全員の配牌が開示されているため（2,000ファイルの全 `start_kyoku` で確認、マスクは0件）、手牌を復元して役計算にかけられる。[RiichiEnv](https://github.com/smly/RiichiEnv) を使った探索フェーズ（過去の測定。旧実装・旧サンプル）での一致率は単一和了局で **99.99%**。現在の実装では実データの単独和了 108,140 件が全件一致している（詳細は [`yaku-recalculation.md`](./yaku-recalculation.md)）。
 
 一方 `ryukyoku_reason` は**原理的に復元不可能**。流局理由は打牌列から推定するしかなく、荒牌平局・九種九牌・四風連打は判定できるが、それ以外（四家立直・三家和・四槓散了）との区別は `deltas` パターンからの推測に留まる。
 
@@ -245,7 +245,7 @@ def normalize_tile(pai: str | None) -> str | None:
 | `year`         | Int64        | パーティションキーと同値                         |
 | `player_names` | List[String] | 座席順（0〜3）                                   |
 | `final_scores` | List[Int64]  | 最終点数                                         |
-| `final_ranks`  | List[Int64]  | 最終順位（1〜4）                                 |
+| `final_ranks`  | List[Int64]  | 最終順位（1〜4）。同点は起家からの席順（`(player_id - kyoku_first) % 4`）で決める |
 | `num_kyoku`    | Int64        | 総局数                                           |
 | `room_id`      | String       | 天鳳のログタイプ（例: `00a9`）。**数値ではない** |
 | `aka_flag`     | Boolean      | 赤五ルール                                       |
@@ -268,7 +268,7 @@ def normalize_tile(pai: str | None) -> str | None:
 | `is_hora`                                   | Boolean            | 和了で終局したか                                           |
 | `is_ryukyoku`                               | Boolean            | 流局で終局したか                                           |
 | `dora_markers`                              | List[String]       | ドラ表示牌（カンドラ含む）                                 |
-| `ura_dora_markers`                          | List[String]       | 裏ドラ表示牌                                               |
+| `ura_dora_markers`                          | List[String]       | 裏ドラ表示牌（ダブロンでは重複させず、和了者のうち最長の1リストを採用）|
 | `junme_final`                               | Int64              | 終局時の巡目                                               |
 | `num_riichi_players`                        | Int64              | 局内リーチ人数（0〜3）                                     |
 | `riichi_player_ids`                         | List[Int64]        | リーチした座席（宣言順）                                   |
@@ -348,9 +348,9 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `outcome_hora_winners`                           | List[Int64]             |                                                                                                    |
 | `outcome_deltas`                                 | List[Int64]             |                                                                                                    |
 | `outcome_delta_actor`                            | Int64 (nullable)        |                                                                                                    |
-| `outcome_hora_han`                               | Int64 (nullable)        |                                                                                                    |
+| `outcome_hora_han`                               | Int64 (nullable)        | `action_type = hora` の行のみ値あり。`hora` テーブルと同じ再計算値（評価失敗時は `null`）          |
 | `outcome_hora_fu`                                | Int64 (nullable)        |                                                                                                    |
-| `outcome_hora_yaku`                              | List[String]            |                                                                                                    |
+| `outcome_hora_yaku`                              | List[String]            | 同上。評価失敗・非 hora 行は `[]`                                                                  |
 | `outcome_hora_points`                            | Int64 (nullable)        |                                                                                                    |
 | `outcome_hora_verified`                          | Boolean                 |                                                                                                    |
 
@@ -380,7 +380,7 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `called_by`                                 | Int64 (nullable)  | 鳴いたプレイヤー（ロンは別途 `hora` テーブルで参照） |
 | `call_type`                                 | String (nullable) | `chi`/`pon`/`daiminkan`                              |
 
-**ロンは `was_called` / `called_by` / `call_type` に含めない。** mjai-py の `KawaState.get_naki_calls()` はロンも `"ron"` として返すが、ダブロン（1枚に和了者2人）や槍槓（ロン牌が河ではなく加槓牌）を1行の値で正しく表せないため、`game_to_kawa_records` で鳴き（chi/pon/daiminkan）だけに絞っている。
+**ロンは `was_called` / `called_by` / `call_type` に含めない。** 観測側の `KyokuStats.naki_calls`（`dagster_pipeline.observers`）は旧 `KawaState.get_naki_calls()` 相当の鳴き情報で、ロンも `"ron"` として含みうるが、ダブロン（1枚に和了者2人）や槍槓（ロン牌が河ではなく加槓牌）を1行の値で正しく表せないため、`game_to_kawa_records` で鳴き（chi/pon/daiminkan）だけに絞っている。
 
 ロンされた牌は `hora` と `(game_id, bakaze, kyoku, honba)` で JOIN し、「`target`（放銃者）のその局最後の打牌」として特定する。槍槓の場合だけはロン牌が河にないので、最後の打牌の `tile` と `hora_tile` が一致しない行を除外する。
 
@@ -408,7 +408,7 @@ ron_discards = (
 
 重複排除キー（`ShantenSchema.Config.unique`）: `(game_id, kyoku_seq, player_id, discard_seq)`。`kawa` と同じキー・同じ `event_seq` 採番なので、`kawa` と 1 対 1 で JOIN できる。
 
-`pipeline/dagster_pipeline/to_records.py` の `game_to_shanten_records(result, events, game_id)` で生成し、`ShantenSchema` で検証して `shanten` Dagster アセットとして書き出す。シャンテン数・有効牌の計算は `mjai-py` の `mjai.shanten`（`riichienv.calculate_shanten` のラッパー）が担う。1行 = 打牌1枚。
+`pipeline/dagster_pipeline/to_records.py` の `game_to_shanten_records(result, events, game_id)` で生成し、`ShantenSchema` で検証して `shanten` Dagster アセットとして書き出す。シャンテン数・有効牌の計算は `pipeline/dagster_pipeline/shanten.py`（`dagster_pipeline.shanten`。`riichienv.calculate_shanten` のラッパー。旧 `mjai.shanten`）が担う。1行 = 打牌1枚。
 
 | カラム                                      | 型                      | 説明                                                                                         |
 | ------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
@@ -421,7 +421,7 @@ ron_discards = (
 | `in_riichi`                                 | Boolean                 | リーチ後の打牌か（宣言打牌は `False`）。`True` の行は選択の余地がない                        |
 | `shanten_haipai`                            | Int64                   | 配牌 13 枚のシャンテン数。その局・そのプレイヤーの全行に同じ値が入る                         |
 | `shanten_before`                            | Int64                   | 打牌前（ツモ後・鳴き後の 3n+2 枚）のシャンテン数。最善の打牌をしたときの打牌後シャンテン数と同じ |
-| `shanten_after`                             | Int64                   | 実際の打牌後（3n+1 枚）のシャンテン数。`> shanten_before` ならシャンテン戻し                 |
+| `shanten_after`                             | Int64                   | 実際の打牌後（3n+1 枚）のシャンテン数。通常は `shanten_before <= shanten_after` で、`>` ならシャンテン戻し。**ただし打牌前が和了形（`shanten_before = -1`）の行は、どの牌を切っても `shanten_after = 0`（聴牌）になる**（`-1` に戻ることはない）。この行を「シャンテン戻し」と誤判定しないよう、比較には `max(shanten_before, 0)` を使う |
 | `ukeire_tiles`                              | List[String]            | 打牌後の有効牌（引くとシャンテン数が下がる牌。赤なし表記）                                   |
 | `ukeire_kinds`                              | Int64                   | 有効牌の種類数                                                                               |
 | `ukeire_count`                              | Int64                   | 有効牌の**理論枚数**（4 − 打牌前の自分の手牌の枚数、の合計）                                 |
@@ -436,7 +436,7 @@ ron_discards = (
 - 有効牌の判定には、自分の手で4枚使っている牌（5枚目）を含めない
 - **理論枚数**は、切った牌を含む打牌前の 3n+2 枚を使用済みとして数える（天鳳の牌理と同じ）。副露・他家の河は考慮しない
 - **見え枚数**は、自分の打牌前の手牌 + 全員の河（鳴かれた牌は1回だけ）+ 全員の副露で晒した牌（暗槓・加槓を含む）+ ドラ表示牌（カンドラ含む）を使用済みとして数える。その打牌の時点で見えていた牌が対象
-- `best_*` の候補は「シャンテン数を保つ打牌」。チー・ポン直後は食い替え禁止牌（現物・筋。天鳳ルール）を候補から除く
+- `best_*` の候補は「シャンテン数を保つ打牌」。打牌前が和了形（`shanten_before = -1`）のときは、`max(shanten, 0)`、つまり聴牌を保つ打牌群が候補になる（`evaluate_discards`。以前は和了形の打牌前手牌で `ValueError` になり、約12.6%の対局で `shanten` テーブルを生成できなかった）。チー・ポン直後は食い替え禁止牌（現物・筋。天鳳ルール）を候補から除く
 - 赤五は通常の五と同じ種類として数える
 
 **典型的な使い方**: 「受け入れ的にはこちらが最善だが別の牌を選んだ」打牌の抽出
@@ -445,10 +445,12 @@ ron_discards = (
 sh = pl.scan_parquet("lake/silver/shanten/**/*.parquet", hive_partitioning=True)
 not_best = sh.filter(
     ~pl.col("in_riichi")
-    & (pl.col("shanten_after") == pl.col("shanten_before"))
+    & (pl.col("shanten_after") == pl.max_horizontal(pl.col("shanten_before"), 0))  # 和了形(-1)の打牌は聴牌(0)を保つ扱い
     & (pl.col("ukeire_count") < pl.col("best_ukeire_count"))
 ).collect()
 ```
+
+`shanten_before` と `shanten_after` を直接比較するときは、和了形（`shanten_before = -1`）の行では必ず `shanten_after = 0` になる点に注意する。素朴に `shanten_after == shanten_before` とするとこれらの行が落ち、`shanten_after > shanten_before` とすると誤ってシャンテン戻しに数えられるので、上のように `max(shanten_before, 0)`（`pl.max_horizontal`）と比較する。
 
 配牌シャンテン数で局を絞る場合は `discard_seq == 0` の行を使うと、局×プレイヤーで1行になる（その局で一度も打牌しなかったプレイヤーは行がない）。
 
@@ -476,15 +478,17 @@ not_best = sh.filter(
 | `hora_tile`                                 | String (nullable) | 和了牌                                                              |
 | `deltas`                                    | List[Int64]       | 点数変動（4人分、供託込み）                                         |
 | `ura_dora`                                  | List[String]      | 裏ドラ牌（リーチ者のみ有効）                                        |
-| `outcome_hora_han`                          | Int64 (nullable)  | 翻数。`riichienv` による再計算値。評価失敗時は `null`               |
-| `outcome_hora_fu`                           | Int64 (nullable)  | 符数。評価失敗時は `null`                                           |
-| `outcome_hora_yaku`                         | List[String]      | 役名リスト（日本語）。評価失敗時は空リスト                          |
+| `outcome_hora_han`                          | Int64 (nullable)  | 翻数。`riichienv` による再計算値。役満は 13 に丸める（ダブル役満も 13）が、役満でない数え役満は 13 を超えうる（実際の翻数のまま）。評価失敗（`YakuResult.error`）時は `null` |
+| `outcome_hora_fu`                           | Int64 (nullable)  | 符数。評価失敗（`YakuResult.error`）時は `null`                     |
+| `outcome_hora_yaku`                         | List[String]      | 役名リスト（日本語）。評価失敗時は `null` ではなく空リスト `[]`    |
 | `outcome_hora_points`                       | Int64 (nullable)  | 素点（供託・積み棒を含まない）。評価失敗時は `null`                 |
 | `outcome_hora_verified`                     | Boolean           | `deltas` と厳密一致したか。`False` の行は翻数が不正確な可能性がある |
 
-**`outcome_hora_verified` の使い方**: 翻数分布の集計では `filter(outcome_hora_verified == True)` してから使う。一致率は単一和了局で約 **99.76%**（副露あり 99.90%・門前 99.64%）。残留不一致の原因と詳細は [`yaku-recalculation.md`](./yaku-recalculation.md) §3-B・§6 を参照。
+**`outcome_hora_verified` の使い方**: 翻数分布の集計では `filter(outcome_hora_verified == True)` してから使う。現在の実装では、実データの単独和了 108,140 件が全件 `outcome_hora_verified = True`（[`yaku-recalculation.md`](./yaku-recalculation.md) §3-C）。ダブロンの和了は検算できないため常に `False`。なお以前の実装・サンプルでの一致率 99.76% / 99.99% は過去の測定であり、現在の値ではない（§3-A・§3-B と、当時の残留不一致の原因は同ドキュメントの §3-B・§6）。
 
-`riichienv` がインストールされていない環境では `outcome_hora_*` カラムが全 `null` になるが、それ以外のカラムは正常に出力される（縮退設計）。
+`outcome_hora_points` は和了者が受け取る合計の素点（積み棒・供託を含まない）で、`calculate_score(min(han, 13), fu, is_oya, is_tsumo, 0).total`（`_score_han`）で計算する。点数計算に使う翻数だけを 13 で頭打ちにする（天鳳は倍役満なし）ので、14 翻以上の数え役満でも `outcome_hora_han` には実際の翻数が残り、点数は役満の点数になる。
+
+**評価失敗時の挙動**: `evaluate_hora` は例外を投げず、失敗を `YakuResult.error`（`no_win_shape`、牌が5枚目になる `ValueError` など）に入れて返す。この場合 `to_records.py` は例外として扱わないため警告ログは出ず、`outcome_hora_han` / `outcome_hora_fu` / `outcome_hora_points` は `null`、`outcome_hora_yaku` は空リスト `[]`（`null` ではない）、`outcome_hora_verified` は `False` になる。それ以外のカラム（`hora_hand` / `wait_*` など）は正常に出力される。`to_records.py` には `evaluate_hora` / `verify_against_deltas` が予期せず例外を投げた場合に警告ログ（`evaluate_hora failed at ...`）を出して継続する防御的な経路もあるが、両関数とも内部で例外を捕捉するため通常は到達しない。`riichienv` は pipeline の必須依存。
 
 ---
 
@@ -596,7 +600,7 @@ df.write_parquet(
 
 ### `pipeline/dagster_pipeline` の実装方針
 
-- `games` / `kyoku` / `hora` / `actions` / `kawa` / `shanten` の各 `@asset`（`pipeline/dagster_pipeline/assets.py`）が `mjai-py` の `parse_mjson_lines()` / `process_game()` を呼び出し、その結果を同じ `pipeline/` 内の `to_records.py` の `game_to_*_records()` でレコード化する
+- `games` / `kyoku` / `hora` / `actions` / `kawa` / `shanten` の各 `@asset`（`pipeline/dagster_pipeline/assets.py`）が `mjai-py` の `parse_mjson_lines()` と、pipeline 内の `dagster_pipeline.processor.process_game()`（旧 `mjai.process_game`）を呼び出し、その結果を同じ `pipeline/` 内の `to_records.py` の `game_to_*_records()` でレコード化する
 - Pydantic によるBronze行バリデーション → quarantine退避（`TSUMOLAKE_QUARANTINE_ROOT`）
 - Polarsで `pl.DataFrame(records)` → タイル表記を `0m` 系に正規化（`RED_FIVE_MAP`） → Pandera検証（`silver_schema.py`） → `write_parquet()`
 - `ParquetIOManager`（`pipeline/dagster_pipeline/io_managers.py`）がHiveパーティション形式（`source=tenhou/year=YYYY/month=MM/`）でパーティションごとに1ファイル書き出し

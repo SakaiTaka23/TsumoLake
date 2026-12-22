@@ -1,12 +1,11 @@
-"""mjai.shanten のテスト。"""
+"""dagster_pipeline.shanten のテスト。"""
 
 from __future__ import annotations
 
 import random
 
 import pytest
-
-from mjai.shanten import (
+from dagster_pipeline.shanten import (
     KIND_TILES,
     NUM_KINDS,
     evaluate_discards,
@@ -205,6 +204,16 @@ class TestEvaluateDiscards:
         hand = to_counts(_h("123m456p789s11z23s7z"))
         tiles = {e.tile for e in evaluate_discards(hand, forbidden={tile_kind("C")})}
         assert "C" not in tiles
+
+    def test_keep_shanten_only_on_complete_hand(self):
+        # 和了形（-1）で打牌する場合は、聴牌を保つ打牌が「最善」となり空にならない
+        hand = to_counts(_h("123m456p789s234s11z"))
+        kept = evaluate_discards(hand, keep_shanten_only=True)
+        assert kept
+        assert all(e.shanten_after == 0 for e in kept)
+        assert {e.tile for e in kept} == {
+            e.tile for e in evaluate_discards(hand) if e.shanten_after == 0
+        }
 
     def test_requires_3n2(self):
         with pytest.raises(ValueError):

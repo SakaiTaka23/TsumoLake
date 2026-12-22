@@ -48,8 +48,9 @@ def test_actions_late_non_null_column_inferred(bronze):
     """
     import polars as pl
     from dagster_pipeline.assets import _rows_to_df
+    from dagster_pipeline.processor import process_game
     from dagster_pipeline.to_records import game_to_action_records
-    from mjai import parse_mjson_lines, process_game
+    from mjai import parse_mjson_lines
 
     events = parse_mjson_lines(FIXTURE.read_text())
     rows = game_to_action_records(process_game(events), events, game_id=GAME_ID)

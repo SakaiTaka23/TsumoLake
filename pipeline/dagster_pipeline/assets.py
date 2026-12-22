@@ -113,7 +113,9 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
 
     失敗ファイルは quarantine に退避し、context.log に記録する。
     """
-    from mjai import parse_mjson_lines, process_game
+    from mjai import parse_mjson_lines
+
+    from dagster_pipeline.processor import process_game
 
     bronze_root = _bronze_root(date_str[:4])
     quarantine_dir = _quarantine_root() / "tenhou" / date_str[:4]

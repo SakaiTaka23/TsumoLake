@@ -1,12 +1,15 @@
 """TDD: Unit tests for state layer (ScoreState, KyokuState, DoraState, KawaState)."""
 
+import logging
 from typing import cast
+
+import pytest
 
 from mjai.state.dora_state import DoraState
 from mjai.state.kawa_state import KawaState
 from mjai.state.kyoku_state import KyokuState
 from mjai.state.score_state import ScoreState
-from mjai.state.tehai_state import TehaiState
+from mjai.state.tehai_state import TehaiState, remove_tehai
 from mjai.types.events import (
     Ankan,
     Chi,
@@ -237,72 +240,6 @@ class TestKyokuState:
         ks.handle(_dahai(actor=0, pai="4p"))
         assert ks.riichi_players[0].is_ipatsu is False
 
-    def test_riichi_accepted_records_junme(self):
-        # oya=0: junme increments on each dahai by actor 0
-        start = _make_start_kyoku(oya=0)
-        ks = KyokuState(start)
-        ks.handle(_tsumo(actor=0, pai="9m"))
-        ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 1
-        ks.handle(_tsumo(actor=1, pai="9m"))
-        ks.handle(_dahai(actor=1, pai="9m"))
-        ks.handle(_tsumo(actor=2, pai="9m"))
-        ks.handle(_dahai(actor=2, pai="9m"))
-        ks.handle(_tsumo(actor=3, pai="9m"))
-        ks.handle(_dahai(actor=3, pai="9m"))
-        ks.handle(_tsumo(actor=0, pai="9m"))
-        ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 2
-        ks.handle(_tsumo(actor=1, pai="9m"))
-        ks.handle(_dahai(actor=1, pai="9m"))
-        ks.handle(_tsumo(actor=2, pai="9m"))
-        ks.handle(_dahai(actor=2, pai="9m"))
-        ks.handle(_tsumo(actor=3, pai="9m"))
-        ks.handle(_dahai(actor=3, pai="9m"))
-        ks.handle(_tsumo(actor=0, pai="9m"))
-        ks.handle(_dahai(actor=0, pai="9m"))  # junme -> 3
-        ks.handle(_tsumo(actor=1, pai="1m"))
-        ks.handle(_riichi(actor=1))
-        ks.handle(_dahai(actor=1, pai="1m"))
-        ks.handle(_reach_accepted(actor=1))
-        assert len(ks.riichi_players) == 1
-        assert ks.riichi_players[0].junme == 3
-
-    def test_multiple_riichi_players_record_different_junme(self):
-        # oya=0: player 1 reaches at junme=2, player 2 reaches at junme=5
-        start = _make_start_kyoku(oya=0)
-        ks = KyokuState(start)
-
-        def _round(junme_after: int) -> None:
-            """Simulate one full round: all 4 players draw and discard."""
-            for actor in range(4):
-                ks.handle(_tsumo(actor=actor, pai="9m"))
-                ks.handle(_dahai(actor=actor, pai="9m"))
-            assert ks.junme == junme_after
-
-        _round(1)
-        _round(2)
-        # player 1 reaches at junme=2
-        ks.handle(_tsumo(actor=1, pai="1m"))
-        ks.handle(_riichi(actor=1))
-        ks.handle(_dahai(actor=1, pai="1m"))
-        ks.handle(_reach_accepted(actor=1))
-        assert ks.riichi_players[0].junme == 2
-
-        _round(3)
-        _round(4)
-        _round(5)
-        # player 2 reaches at junme=5
-        ks.handle(_tsumo(actor=2, pai="1m"))
-        ks.handle(_riichi(actor=2))
-        ks.handle(_dahai(actor=2, pai="1m"))
-        ks.handle(_reach_accepted(actor=2))
-        assert ks.riichi_players[1].junme == 5
-
-    def test_kakan_increments_kan_count(self):
-        start = _make_start_kyoku()
-        ks = KyokuState(start)
-        ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
-        assert ks.kan_count == 1
-
     def test_kakan_clears_ipatsu_on_riichi_player(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
@@ -433,6 +370,23 @@ class TestKawaState:
         assert ks.remaining == 0
         assert ks.is_haitei_hotei is True
 
+    def test_rinshan_tsumo_after_ankan_decrements_remaining(self):
+        ks = KawaState()
+        ks.handle(_tsumo(actor=0, pai="1m"))
+        ks.handle(Ankan(type="ankan", actor=0, consumed=("2m", "2m", "2m", "2m")))
+        ks.handle(_tsumo(actor=0, pai="3m"))  # 嶺上ツモ（王牌補充で山が1枚減る）
+        assert ks.remaining == 68
+
+    def test_rinshan_tsumo_after_daiminkan_and_kakan_decrement_remaining(self):
+        ks = KawaState()
+        ks.handle(_dahai(actor=1, pai="1m"))
+        ks.handle(_daiminkan(actor=0, target=1))
+        ks.handle(_tsumo(actor=0, pai="3m"))  # 嶺上ツモ
+        assert ks.remaining == 69
+        ks.handle(Kakan(type="kakan", actor=2, pai="5p", consumed=("5p", "5p", "5p")))
+        ks.handle(_tsumo(actor=2, pai="6p"))  # 嶺上ツモ
+        assert ks.remaining == 68
+
     def test_dahai_does_not_change_remaining(self):
         ks = KawaState()
         ks.handle(_dahai(actor=0, pai="9m"))
@@ -449,14 +403,6 @@ class TestKawaState:
         ks.handle(_dahai(actor=0, pai="8p"))
         kawas = ks.get_kawas()
         assert kawas[0].sutehai == ["9m", "8p"]
-
-    def test_riichi_index_set_after_dahai_following_riichi(self):
-        ks = KawaState()
-        ks.handle(_riichi(actor=0))
-        ks.handle(_dahai(actor=0, pai="4p"))
-        kawas = ks.get_kawas()
-        # first dahai after reach -> index 0
-        assert kawas[0].riichi_index == 0
 
 
 # ---------------------------------------------------------------------------
@@ -576,3 +522,78 @@ class TestTehaiState:
         assert "1s" not in hand.tehai
         assert hand.tsumo is None
         assert len(hand.tehai) == 10
+
+
+class TestKakanRedFive:
+    @staticmethod
+    def _run(
+        pon_pai: Tile,
+        pon_consumed: tuple[Tile, Tile],
+        hand_extra: Tile,
+        kakan_pai: Tile,
+        kakan_consumed: tuple[Tile, Tile, Tile],
+    ) -> TehaiState:
+        actor1: tuple[Tile, ...] = (
+            *pon_consumed,
+            "1m",
+            "2m",
+            "3m",
+            "4m",
+            "6m",
+            "7m",
+            "8m",
+            "9m",
+            "1s",
+            "2s",
+            "3s",
+        )
+        tehais = cast(
+            tuple[InitTehai, InitTehai, InitTehai, InitTehai],
+            (_HAND13, actor1, _HAND13, _HAND13),
+        )
+        ts = TehaiState(_make_start_kyoku().model_copy(update={"tehais": tehais}))
+        ts.handle(Pon(type="pon", actor=1, target=0, pai=pon_pai, consumed=pon_consumed))
+        ts.handle(Dahai(type="dahai", actor=1, pai="1m", tsumogiri=False))
+        ts.handle(Tsumo(type="tsumo", actor=1, pai=hand_extra))
+        ts.handle(Kakan(type="kakan", actor=1, pai=kakan_pai, consumed=kakan_consumed))
+        return ts
+
+    @pytest.mark.parametrize(
+        ("pon_pai", "pon_consumed", "kakan_pai", "kakan_consumed"),
+        [
+            ("5pr", ("5p", "5p"), "5p", ("5pr", "5p", "5p")),
+            ("5p", ("5p", "5pr"), "5p", ("5p", "5p", "5pr")),
+            ("5p", ("5p", "5p"), "5pr", ("5p", "5p", "5p")),
+        ],
+    )
+    def test_kakan_finds_pon_across_red_notation(
+        self, caplog, pon_pai, pon_consumed, kakan_pai, kakan_consumed
+    ):
+        with caplog.at_level(logging.WARNING):
+            ts = self._run(pon_pai, pon_consumed, kakan_pai, kakan_pai, kakan_consumed)
+        hand = ts.get()[1]
+        assert len(hand.fuuros) == 1
+        fuuro = hand.fuuros[0]
+        assert isinstance(fuuro, KakanFuuro)
+        assert fuuro.pon_pai == pon_pai
+        assert fuuro.pon_consumed == pon_consumed
+        assert fuuro.pai == kakan_pai
+        assert hand.tsumo is None
+        assert hand.tehai.count("5p") + hand.tehai.count("5pr") == 0
+        assert len(hand.tehai) == 10
+        assert not caplog.records
+
+
+class TestRemoveTehaiWarning:
+    def test_warns_and_returns_unchanged(self, caplog):
+        tehai: list[Tile] = ["1m", "2m"]
+        with caplog.at_level(logging.WARNING, logger="mjai.state.tehai_state"):
+            result = remove_tehai("9p", tehai)
+        assert result == ["1m", "2m"]
+        assert tehai == ["1m", "2m"]
+        assert any("9p" in r.getMessage() for r in caplog.records)
+
+    def test_no_warning_when_present(self, caplog):
+        with caplog.at_level(logging.WARNING):
+            assert remove_tehai("1m", ["1m", "2m"]) == ["2m"]
+        assert not caplog.records

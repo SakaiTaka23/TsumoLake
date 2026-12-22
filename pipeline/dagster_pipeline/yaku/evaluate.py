@@ -6,8 +6,8 @@ from typing import Any
 from riichienv import Meld, MeldType, Wind, calculate_score
 from riichienv.hand import Conditions, HandEvaluator
 
-from mjai.yaku.conditions import HoraContext
-from mjai.yaku.tiles136 import TilePool
+from dagster_pipeline.yaku.conditions import HoraContext
+from dagster_pipeline.yaku.tiles136 import TilePool
 
 # 9X indicator cycling: riichienv does not wrap 9→1 within a suit.
 # Tenhou treats 9m/9p/9s indicator as dora=1m/1p/1s respectively.
@@ -134,7 +134,17 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
             honba=ctx.honba,
         )
 
-        win_result = HandEvaluator(tiles_136_with_win, melds or None).calc(
+        # riichienv 0.4.8 の HandEvaluator.calc は、(手牌枚数 + 副露の全牌数) % 3 == 1 のとき
+        # 和了牌を手牌へ「再度」追加する。カンがちょうど2つの手は 14 + 2 = 16 枚となり
+        # これに該当して和了牌が二重化し no_win_shape になる。その場合のみ和了牌を除いて渡す。
+        meld_tile_count = len(fuuro_tids)
+        eval_tiles = (
+            tiles_136
+            if (len(tiles_136_with_win) + meld_tile_count) % 3 == 1
+            else tiles_136_with_win
+        )
+
+        win_result = HandEvaluator(eval_tiles, melds or None).calc(
             win_tile, dora_indicators, cond, ura_indicators
         )
 
@@ -154,17 +164,11 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
         if is_yakuman and han > 13:
             han = 13
 
-        needs_recalc = han != win_result.han
-        if needs_recalc:
-            recalc = calculate_score(han, fu, ctx.is_oya, ctx.is_tsumo, ctx.honba)
-            if ctx.is_tsumo:
-                hora_points = recalc.pay_tsumo_oya if ctx.is_oya else recalc.pay_tsumo_ko
-            else:
-                hora_points = recalc.pay_ron
-        elif ctx.is_tsumo:
-            hora_points = win_result.tsumo_agari_oya if ctx.is_oya else win_result.tsumo_agari_ko
-        else:
-            hora_points = win_result.ron_agari
+        # hora_points = 和了者が受け取る合計の素点（積み棒 honba*300・供託 kyotaku*1000 を含まない）。
+        # riichienv の WinResult.tsumo_agari_* は「1人あたり支払額」（親ツモの tsumo_agari_oya は 0 か
+        # 積み棒のみ）、ron_agari は積み棒込みなので使わない。calculate_score(honba=0).total は
+        # ツモ（親/子）・ロン・役満いずれも合計素点になる。
+        hora_points = calculate_score(_score_han(han), fu, ctx.is_oya, ctx.is_tsumo, 0).total
 
         return YakuResult(
             han=han,
@@ -182,13 +186,23 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
         return YakuResult(None, None, [], None, False, False, str(exc))
 
 
+def _score_han(han: int) -> int:
+    """点数計算用の翻数。天鳳は倍役満を認めないため 13 翻で頭打ちにする。
+
+    riichienv の calculate_score は han>=26 を倍役満として扱うので、数え役満も含め上限 13 とする。
+    """
+    return min(han, 13)
+
+
 def verify_against_deltas(ctx: HoraContext, result: YakuResult, actor_delta_gross: int) -> bool:
     if result.han is None or result.fu is None:
         return False
 
     try:
         observed = actor_delta_gross - 1000 * ctx.kyotaku
-        score = calculate_score(result.han, result.fu, ctx.is_oya, ctx.is_tsumo, ctx.honba)
+        score = calculate_score(
+            _score_han(result.han), result.fu, ctx.is_oya, ctx.is_tsumo, ctx.honba
+        )
         return score.total == observed
     except (KeyboardInterrupt, SystemExit):
         raise

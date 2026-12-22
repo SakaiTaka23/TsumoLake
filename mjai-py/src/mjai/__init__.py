@@ -1,6 +1,5 @@
 from .parser.parse_input import parse_mjson_lines
-from .processor.models import GameResult, HoraInfo, KyokuResult
-from .processor.process_game import process_game
+from .replay import GameReplay, HoraEvent, KyokuReplay, ReplayStep
 from .state import GameState
 from .types import (
     Ankan,
@@ -38,16 +37,17 @@ __all__ = [
     "EndGame",
     "EndKyoku",
     "Event",
-    "GameResult",
+    "GameReplay",
     "GameState",
     "Hora",
-    "HoraInfo",
+    "HoraEvent",
     "Kakan",
-    "KyokuResult",
+    "KyokuReplay",
     "PlayerID",
     "Pon",
     "Reach",
     "ReachAccepted",
+    "ReplayStep",
     "Ryukyoku",
     "StartGame",
     "StartKyoku",
@@ -55,5 +55,4 @@ __all__ = [
     "Tsumo",
     "Wind",
     "parse_mjson_lines",
-    "process_game",
 ]

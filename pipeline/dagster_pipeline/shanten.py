@@ -190,11 +190,14 @@ def evaluate_discards(
         forbidden: 切れない牌の種類（食い替え禁止など）。
         keep_shanten_only: True なら、シャンテン数が戻る打牌（打牌前のシャンテン数より
             打牌後が大きくなるもの）を結果から除き、その有効牌計算を省く。
+            打牌前が和了形（-1）の場合は聴牌（0）を保つ打牌を残す。
     """
     tids = _to_tids(counts)
     if len(tids) % 3 != 2:
         raise ValueError(f"打牌前の手牌は 3n+2 枚である必要がある: {len(tids)}")
-    target = riichienv.calculate_shanten(tids) if keep_shanten_only else None
+    # 和了形（-1）は打牌すると必ず 0 以上になるため、基準は 0 に切り上げる
+    # （和了せずに切る場合は、聴牌を保つ打牌群を「最善」とみなす）
+    target = max(riichienv.calculate_shanten(tids), 0) if keep_shanten_only else None
     forbidden_set = set(forbidden)
     results: list[DiscardEval] = []
     after = list(counts)

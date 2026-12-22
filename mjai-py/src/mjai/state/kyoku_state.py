@@ -23,7 +23,6 @@ class RiichiPlayerInfo:
     player_id: PlayerID
     is_ipatsu: bool
     is_double_riichi: bool
-    junme: int = 0
 
 
 @dataclass
@@ -47,8 +46,6 @@ class KyokuState:
         self.is_tenchiho: list[bool] = [True, True, True, True]
         self.riichi_players: list[RiichiPlayerInfo] = []
         self.hora_players: list[HoraPlayerInfo] = []
-        self.junme = 0
-        self.kan_count: int = 0
         self._is_double_riichi: list[bool] = [True, True, True, True]
         self._pending_riichi_double: dict[PlayerID, bool] = {}
         self._last_pai: Tile = "1m"
@@ -66,7 +63,6 @@ class KyokuState:
                     player_id=event.actor,
                     is_ipatsu=True,
                     is_double_riichi=self._pending_riichi_double.pop(event.actor, False),
-                    junme=self.junme,
                 )
             )
 
@@ -76,12 +72,8 @@ class KyokuState:
             for rp in self.riichi_players:
                 rp.is_ipatsu = False
 
-        elif isinstance(event, Dahai) and event.actor == self.oya:
-            self.junme += 1
-
         if isinstance(event, (Ankan, Daiminkan, Kakan)):
             self.is_chankan_rinshan = True
-            self.kan_count += 1
 
         if isinstance(event, Dahai):
             self.is_chankan_rinshan = False
@@ -109,6 +101,11 @@ class KyokuState:
                     deltas=event.deltas,
                 )
             )
+
+    @property
+    def last_pai(self) -> Tile:
+        """直近の tsumo / dahai / kakan の牌（和了牌の決定に使う）。"""
+        return self._last_pai
 
     def wind(self, player_id: PlayerID) -> str:
         return self._winds[(player_id - self.oya + 4) % 4]

@@ -3,8 +3,8 @@
 from pathlib import Path
 
 import pytest
-
-from mjai import GameResult, KyokuResult, parse_mjson_lines, process_game
+from dagster_pipeline.processor import GameResult, KyokuResult, process_game
+from mjai import parse_mjson_lines
 from mjai.types.events import (
     Dahai,
     EndGame,
@@ -18,7 +18,7 @@ from mjai.types.events import (
     Tsumo,
 )
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 
 # ---------------------------------------------------------------------------
 # Helpers

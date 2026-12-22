@@ -29,15 +29,9 @@ class TilePool:
             if (tid in RED_TIDS) == want_red:
                 return pool.pop(index)
         if pool:
+            # 赤を要求して赤が無い、または通常牌を要求して通常牌が無い場合のフォールバック
             return pool.pop(0)
-        return base
-
-    def give_back(self, tid: int) -> None:
-        """手牌から離れた牌をプールへ戻す。"""
-        group = tid // 4
-        pool = self.available.setdefault(group, [])
-        if tid not in pool:
-            pool.append(tid)
+        raise ValueError(f"tile {tile} used more than 4 times (4枚を超えて使用)")
 
     def take_many(self, tiles: Sequence[str]) -> list[int]:
         """複数のMJAI表記を順に136牌IDへ変換する。"""

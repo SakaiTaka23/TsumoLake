@@ -3,8 +3,9 @@
 from pathlib import Path
 
 import pytest
+from dagster_pipeline.processor import process_game
 from dagster_pipeline.to_records import game_to_action_records, game_to_kawa_records
-from mjai import parse_mjson_lines, process_game
+from mjai import parse_mjson_lines
 
 FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 

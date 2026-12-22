@@ -1740,12 +1740,7 @@ name = "mjai-py"
 version = "0.1.0"
 source = { editable = "mjai-py" }
 dependencies = [
-    { name = "pandera" },
-    { name = "polars" },
-    { name = "pyarrow" },
     { name = "pydantic" },
-    { name = "riichienv" },
-    { name = "tqdm" },
 ]
 
 [package.dev-dependencies]
@@ -1755,14 +1750,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "pandera", specifier = ">=0.32.1" },
-    { name = "polars", specifier = ">=1.43.0" },
-    { name = "pyarrow", specifier = ">=25.0.0" },
-    { name = "pydantic", specifier = ">=2.13.4" },
-    { name = "riichienv", specifier = ">=0.4.8" },
-    { name = "tqdm", specifier = ">=4.70.0" },
-]
+requires-dist = [{ name = "pydantic", specifier = ">=2.13.4" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2173,6 +2161,7 @@ dependencies = [
     { name = "pandera" },
     { name = "polars" },
     { name = "pyarrow" },
+    { name = "riichienv" },
     { name = "tqdm" },
 ]
 
@@ -2184,6 +2173,7 @@ requires-dist = [
     { name = "pandera", specifier = ">=0.32.1" },
     { name = "polars", specifier = ">=1.43.0" },
     { name = "pyarrow", specifier = ">=25.0.0" },
+    { name = "riichienv", specifier = ">=0.4.12" },
     { name = "tqdm", specifier = ">=4.70.0" },
 ]
 
@@ -2855,32 +2845,37 @@ wheels = [
 
 [[package]]
 name = "riichienv"
-version = "0.4.8"
+version = "0.4.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ipython" },
+    { name = "pygments" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/68/e5/72d98a2db79984f43fa8ed9fbdd09600b2f85876b98778b52c252a592f87/riichienv-0.4.8.tar.gz", hash = "sha256:21050fa4da4c53f23c8f5ea2e7b2f969076b4eb3f51ba606e5925b55156864cf", size = 493390, upload-time = "2026-04-27T04:19:44.883Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/bf/40ed0214bf77e3e82394cb85a0fd5d9de97478f0caa1b68f4219785fbfaa/riichienv-0.4.12.tar.gz", hash = "sha256:04ebb134909bff5dbc240d608507a6e452c62a9586b5dc9a496eb1291dcf2318", size = 875444, upload-time = "2026-12-09T01:58:25.342Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/96/13/d8518d5a0998ca4792c6ae78da9df3106bdaaf57cff1624a6c21a8ea4b18/riichienv-0.4.8-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:b666cc4b4d1586ff1b588549fdd056e76b7899a89fae9ad07c518e96a044cf63", size = 1524298, upload-time = "2026-04-27T04:19:09.296Z" },
-    { url = "https://files.pythonhosted.org/packages/36/b0/1df4fc56309bee9b696c9ae8734077c0468cd31933dbaae7ba6ef416ad13/riichienv-0.4.8-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:0220cd4a9f95f9fd86936b8e139aa83b8ab2ad9e7da0b542339e9b9fa645cb2f", size = 1598691, upload-time = "2026-04-27T04:19:10.766Z" },
-    { url = "https://files.pythonhosted.org/packages/cd/1f/d58d44c203e5d1e63655cb47749a15a553e54bbb3f5f4bb7618ee7508ebd/riichienv-0.4.8-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:745650e71c146c36efe7ec3293cbd9b5aa76211cee4433a15b4da3679a3cb9cb", size = 1610025, upload-time = "2026-04-27T04:19:12.33Z" },
-    { url = "https://files.pythonhosted.org/packages/e2/de/a3116f86d6fb331d36803c79617cdc27fd5c895a3d880aa19712ab0e7be3/riichienv-0.4.8-cp312-cp312-manylinux_2_5_i686.manylinux1_i686.whl", hash = "sha256:06b6e516574a94e6eb7f8a0dc163d84c9d60836c2cdf741bd3dfa5d9ebc997a3", size = 1714856, upload-time = "2026-04-27T04:19:14.092Z" },
-    { url = "https://files.pythonhosted.org/packages/08/8a/f74498ecf4d2b9701e89281336d9f480fd31adbc81cc0dd8f1e8c515aab8/riichienv-0.4.8-cp312-cp312-win_amd64.whl", hash = "sha256:50783478d424b0c6f9271bc153e01dc05eff64636be5e0ef4ea10f4e6fd60cd3", size = 1394321, upload-time = "2026-04-27T04:19:15.919Z" },
-    { url = "https://files.pythonhosted.org/packages/cb/86/1ded4ac10cb24dae1eefa929b32e8b3a05202fd6ace1995020570b1f7956/riichienv-0.4.8-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:64f4e6ba4a9a3140b0a04b4843d78c8aa4d8db11324b316ceaa4290f81f666f3", size = 1524116, upload-time = "2026-04-27T04:19:17.814Z" },
-    { url = "https://files.pythonhosted.org/packages/e4/93/01cf93ba90e8e3a329086f870ddeb46006997135df745722fe67fb0ddd25/riichienv-0.4.8-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:d2cac7b6ed0e54526a7dd3d5a9cdef1635651c5026a83e4644fd5309eb224fb3", size = 1599054, upload-time = "2026-04-27T04:19:19.552Z" },
-    { url = "https://files.pythonhosted.org/packages/64/59/cd8ee41a8403a71a8efb7ebcc503b556fb43f854b1f9e821ec8eca39fc3a/riichienv-0.4.8-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:d722fbefac236957e3c4eae22e1cd953f59d3acdc2d2c92f2d0af70915b2d9af", size = 1610188, upload-time = "2026-04-27T04:19:21.478Z" },
-    { url = "https://files.pythonhosted.org/packages/f7/e2/7af5b58b495d6b198c0a418e9be42df32e5398ea53709f618ad5b2624621/riichienv-0.4.8-cp313-cp313-manylinux_2_5_i686.manylinux1_i686.whl", hash = "sha256:cec153be06b0cb2c4f8af2976ba08c6bbe6d38f3c14e2567b08a005d80274154", size = 1714390, upload-time = "2026-04-27T04:19:22.946Z" },
-    { url = "https://files.pythonhosted.org/packages/17/6f/b0831bb0dd910790c0790bd06b4d5ea2c2010b23f32958533df6ce7e7a67/riichienv-0.4.8-cp313-cp313-win_amd64.whl", hash = "sha256:29bd0d5b121c7637496b4354d0b7d54841e05138eb2096a7f42d2c0d3f75a955", size = 1393583, upload-time = "2026-04-27T04:19:24.86Z" },
-    { url = "https://files.pythonhosted.org/packages/ec/50/1b1a5420a1736c034a95810d73f1d420a537c05d7d674422c34378719d23/riichienv-0.4.8-cp313-cp313t-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:c391e20375b82a45e01747f4b08d9cb56f4cb993f35b1596c42cfb0c058dea46", size = 1593079, upload-time = "2026-04-27T04:19:26.833Z" },
-    { url = "https://files.pythonhosted.org/packages/b9/3b/7d86f7258efa03c7a9ae619d62a420d174db933b886c79ea66b096083af3/riichienv-0.4.8-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:f2750991c9ead8e68554571f8e35f86b19c71ff64ef3d5bb3639a154e4aa0403", size = 1525443, upload-time = "2026-04-27T04:19:28.449Z" },
-    { url = "https://files.pythonhosted.org/packages/1a/f0/115716641bfdf583b34d1300b0635f5c9a15c72c4cc7a56b33fb2fa4c017/riichienv-0.4.8-cp314-cp314-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:8c5879da080dc25638aef963beb0867823eb5c95e889936e6a867155d660f970", size = 1599477, upload-time = "2026-04-27T04:19:30.228Z" },
-    { url = "https://files.pythonhosted.org/packages/78/9a/6ed66e0555d3e00ae9432c69db97226565c003e07cf36333ca0553f979b4/riichienv-0.4.8-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:04423f22ca9528a709605fa814f1520da31ee536582ba2177212c24d45466dcb", size = 1609656, upload-time = "2026-04-27T04:19:31.854Z" },
-    { url = "https://files.pythonhosted.org/packages/41/bd/550dfb0f9aadb086833fb4511b8ef3e016980029ae45163b6b04de2c6b99/riichienv-0.4.8-cp314-cp314-manylinux_2_5_i686.manylinux1_i686.whl", hash = "sha256:d4b5122fa563c61a32d359911e1b7f8084d682d8dbe76badeffa35ada5955cac", size = 1716367, upload-time = "2026-04-27T04:19:33.485Z" },
-    { url = "https://files.pythonhosted.org/packages/85/63/789481beac7b7f791cf7330fd34d5a121b731aabd572bbdbe31811f06f6a/riichienv-0.4.8-cp314-cp314-win32.whl", hash = "sha256:2cc109f388f2bd56ae7906c1a85c9ece91ea8beac0555672c06407e587ae20c6", size = 1290848, upload-time = "2026-04-27T04:19:34.94Z" },
-    { url = "https://files.pythonhosted.org/packages/23/71/6c8e1b60b2d076b21e73d1b14df6b4657aee2734df04a33529e57c984140/riichienv-0.4.8-cp314-cp314-win_amd64.whl", hash = "sha256:db49cd21308b6e479cd631bf6f4b63b95e16a1eb3cb6c2b28e64529ca938e1d2", size = 1394738, upload-time = "2026-04-27T04:19:36.374Z" },
-    { url = "https://files.pythonhosted.org/packages/b1/82/7390974c076dbd976491b9b51ded9fe4a0f7c07109b93668e2859232ebcf/riichienv-0.4.8-cp314-cp314t-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:84b40b0a72a564ad04bb028bc9d5c626f5105d54a9716d8ca18e5affdeb03f07", size = 1594819, upload-time = "2026-04-27T04:19:37.753Z" },
+    { url = "https://files.pythonhosted.org/packages/56/42/72016a4cf82cf098758a97e43e4ed3f01b0f40d841823e9b8f18b0b1b53a/riichienv-0.4.12-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:563e652445e3de782674a46a0f75b27a58b0b2e5921dfbe76f675553d6e28e48", size = 1905393, upload-time = "2026-12-09T01:57:42.935Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/73/54f66e33ab2e618be686e909d94397501c5365da3dcdcfc0de1ad27102e3/riichienv-0.4.12-cp312-cp312-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:dd70a98f774b027b815b03c88b5217b01611e89d73706aa0537fe3a089e51227", size = 2102359, upload-time = "2026-12-09T01:57:44.481Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/00/c0629a12ba87d56d194fb0a343344f5c0c0345b094ffd6d704280cb11cb0/riichienv-0.4.12-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:ed552bbd69aa757378300ba06c6f352d0b21967d3147e0fe6ddea336a17ed5fe", size = 1992504, upload-time = "2026-12-09T01:57:45.995Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/e8/f20bbef872fbd538e5f8c29261f720423f14782b23e741a60fe3498abc0a/riichienv-0.4.12-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c757232e13d02dff5f221b912e893422d08f172e7c1ca3cc66baf4c3c6fcbdb8", size = 1994362, upload-time = "2026-12-09T01:57:47.803Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/4e/b92711f0d0315c87668d5670a7fa60466b439e41090d60fb43bdafb6dbd5/riichienv-0.4.12-cp312-cp312-win32.whl", hash = "sha256:524b82b5c724eee7fb6711f43b795457a14eec7136673878b97aaa3f98c9f327", size = 1660539, upload-time = "2026-12-09T01:57:49.657Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/5d/ca4011919b50c778eb072d4408db78d7a0a1a4c401dbdf5cb700d52bb4c8/riichienv-0.4.12-cp312-cp312-win_amd64.whl", hash = "sha256:f542efa31d295ecbc379abd185e2e6c1a6a058846c1567f6747614058e2cf9cb", size = 1776519, upload-time = "2026-12-09T01:57:51.472Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/5b/c3b8d2029a09896c381a69593548f4912cc05563e3fc0b0b8bbb4d250a29/riichienv-0.4.12-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:7b9ea30d7218e6c709731f8d78f5df7a5d89fd6822dca623e0c8ab3e700b8f7e", size = 1909679, upload-time = "2026-12-09T01:57:53.055Z" },
+    { url = "https://files.pythonhosted.org/packages/96/93/6a705ed2f3b4fcdaa1ef4f5bf6df8063a5652d1affe305c82e2abc5b068f/riichienv-0.4.12-cp313-cp313-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:57835b5c40615c0c7ac739f653eb0e9ae32cf9a9cd02d451151180224ebfccb5", size = 2101159, upload-time = "2026-12-09T01:57:54.638Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/c0/3a876a38c957a5fcf05e2f4c1aa244bcc7004177cbc980d3ae240e6da05c/riichienv-0.4.12-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c48b1e994ce09efbf55dc02dad27a0833c408242150a012418f7169b625fb0f9", size = 1992039, upload-time = "2026-12-09T01:57:56.671Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/ac/19d3033814fc47f4eab96442996a9f57a449a1b14f5514a5455b7d22a6d2/riichienv-0.4.12-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:6374e5351b5ddd027e615cbd44c4d62616053db80fa56c0a5c313658d83d9f16", size = 1993875, upload-time = "2026-12-09T01:57:58.492Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/95/491578079d038cd7d26dca2784fa79e019064d2dfd4f61ed4aab51ca534e/riichienv-0.4.12-cp313-cp313-win32.whl", hash = "sha256:d1c007caaa9c4fc31e42f2a55b2a84be97e97d89717ea67789240af61ee22151", size = 1657542, upload-time = "2026-12-09T01:57:59.942Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/ff/03f602217ed8001c6b718747c9d04a3fc50a15c8f1d47e8b570d39383ba0/riichienv-0.4.12-cp313-cp313-win_amd64.whl", hash = "sha256:47b9d7ae3caede5708ac81ff5ea27f82a830f43bf874cef5d1190d78351146a2", size = 1777494, upload-time = "2026-12-09T01:58:01.74Z" },
+    { url = "https://files.pythonhosted.org/packages/63/eb/92c7c8841c360cceecbceb557b09920968fc20a13a05747f0740933b6116/riichienv-0.4.12-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:c4641cc6c67f1f63349b02a2ef9f39919f82e004ffa516d7bad9ded75ca07026", size = 1908879, upload-time = "2026-12-09T01:58:03.228Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/9d/7566f8312dc4e72a05ce08b08d1ca0fcde39972c10ea90f68618e5805737/riichienv-0.4.12-cp314-cp314-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:308377503f550b33702e4825bb84b7575e2add252ea75de627b743d7d5a305ea", size = 2103214, upload-time = "2026-12-09T01:58:05.076Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/66/84cd517c74f9eefafe5bfb37d477374a994de6d19df529b8a4aa21af1e9c/riichienv-0.4.12-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:6c8875fcb1c5a377a8b329c9b2a3957a7b86b8e19d03c6e02b4906a50e8ca941", size = 1991078, upload-time = "2026-12-09T01:58:06.801Z" },
+    { url = "https://files.pythonhosted.org/packages/45/cc/c8afb1d7b1910d371084b724468ac94b616b2adbd8eeffd89c27ac3f4acb/riichienv-0.4.12-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a6ec6f30e80d1f898b094758a963e22b3bda99220f9e6cf5702120d049dd3ff2", size = 1996112, upload-time = "2026-12-09T01:58:08.48Z" },
+    { url = "https://files.pythonhosted.org/packages/35/af/a3e2fc0ad39d5c1de03eeb37f02e91a8797038f6930e344d695f455eb99d/riichienv-0.4.12-cp314-cp314-win32.whl", hash = "sha256:0b74758441fe80d428cd2fdbceb53b921307da8a17a706249c3484942deef09d", size = 1660334, upload-time = "2026-12-09T01:58:10.292Z" },
+    { url = "https://files.pythonhosted.org/packages/35/3f/24296c29146c432a3388c804b24df42c7b74c86aa227f922364dce4850a3/riichienv-0.4.12-cp314-cp314-win_amd64.whl", hash = "sha256:12425fafb05177facf697a3a138373ed951ecbc7fe2ac63fe679fc7db538d145", size = 1778307, upload-time = "2026-12-09T01:58:12.08Z" },
+    { url = "https://files.pythonhosted.org/packages/56/7c/aee9a04e6f1b97e149ce9fd77014621710e9a433a41a650df707060edd4e/riichienv-0.4.12-cp314-cp314t-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:2b5ed77ca7578b048e68b1aaca18b85e1348b6a95f2ac92e35f302e6cb875b4c", size = 2108242, upload-time = "2026-12-09T01:58:14.215Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/b8/26d605c95f926ab45591bbe509df8ca1f2adbb3f21facdc52572e9e8858b/riichienv-0.4.12-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:23023d1208f69f9c62c21228c08a0ee227f607bc62db9d5833f5ff10bff02fee", size = 1984516, upload-time = "2026-12-09T01:58:15.814Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/84/85a0a38a3a31c663ed707e8851df0ca1a8cb8aba51b54462d621f3004264/riichienv-0.4.12-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:87fc95b0c8cc7df216522c4a594c24ceff66e6e12a4b55cf9e7e5a1ccb3cb50c", size = 1985497, upload-time = "2026-12-09T01:58:17.334Z" },
+    { url = "https://files.pythonhosted.org/packages/09/5e/9ad3c50bcf7ab97e835b52e8fde87ca3e3ec6289f1ae37492b3ca384a0d9/riichienv-0.4.12-pp312-pypy312_pp80-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5701ae5dbe669f8b8df321794162cee3c53e1e769316edd68769a32e2380c788", size = 1990863, upload-time = "2026-12-09T01:58:23.803Z" },
 ]
 
 [[package]]

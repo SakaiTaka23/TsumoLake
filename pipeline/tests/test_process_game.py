@@ -1,6 +1,6 @@
 import pytest
-
-from mjai import GameResult, HoraInfo, parse_mjson_lines, process_game
+from dagster_pipeline.processor import GameResult, HoraInfo, process_game
+from mjai import parse_mjson_lines
 
 _HAND13 = '["1m","2m","3m","4m","5m","6m","7m","8m","9m","1p","2p","3p","4p"]'
 _HANDS4 = f"[{_HAND13},{_HAND13},{_HAND13},{_HAND13}]"

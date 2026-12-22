@@ -9,6 +9,7 @@ dependencies = [
     "pandera>=0.32.1",
     "polars>=1.43.0",
     "pyarrow>=25.0.0",
+    "riichienv>=0.4.12",
     "tqdm>=4.70.0",
 ]
 

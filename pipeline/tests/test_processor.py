@@ -1,9 +1,7 @@
 """TDD: Integration tests for process_game covering full game flows."""
 
 import pytest
-
-from mjai.processor.models import GameResult, HoraInfo, KyokuResult
-from mjai.processor.process_game import process_game
+from dagster_pipeline.processor import GameResult, HoraInfo, KyokuResult, process_game
 from mjai.types.events import (
     Dahai,
     EndGame,
@@ -353,3 +351,93 @@ class TestGameResultStructure:
         h = result.kyoku_results[0].hora_list[0]
         assert h.hora_tile == "1s"
         assert h.ura_dora == ["2m"]
+
+
+# ---------------------------------------------------------------------------
+# ura_dora_markers dedup / kyoku_first tie-break
+# ---------------------------------------------------------------------------
+
+
+def _double_ron_events(ura0, ura2):
+    return [
+        _start_game(),
+        _start_kyoku(scores=(25000, 25000, 25000, 25000), dora_marker="5m", oya=3, kyoku=4),
+        _riichi(actor=0),
+        _riichi(actor=2),
+        _hora(actor=0, target=3, deltas=(8000, 0, 0, -8000), ura_markers=ura0),
+        _hora(actor=2, target=3, deltas=(0, 0, 8000, -8000), ura_markers=ura2),
+        _end_kyoku(),
+        _end_game(),
+    ]
+
+
+class TestUraDoraMarkers:
+    def test_double_ron_both_riichi_not_duplicated(self):
+        r = process_game(_double_ron_events(["2p"], ["2p"]))
+        assert r.kyoku_results[0].ura_dora_markers == ["2p"]
+
+    def test_double_ron_one_riichi(self):
+        r = process_game(_double_ron_events([], ["3p"]))
+        assert r.kyoku_results[0].ura_dora_markers == ["3p"]
+
+    def test_double_ron_disagreeing_takes_longest(self):
+        r = process_game(_double_ron_events(["2p"], ["2p", "4s"]))
+        assert r.kyoku_results[0].ura_dora_markers == ["2p", "4s"]
+
+    def test_single_win_and_ryukyoku_unchanged(self):
+        r = process_game(make_tsumo_agari_events())
+        assert r.kyoku_results[0].ura_dora_markers == ["2m"]
+        r = process_game(make_ryukyoku_events())
+        assert r.kyoku_results[0].ura_dora_markers == []
+
+
+class TestTieBreakKyokuFirst:
+    @staticmethod
+    def _all_tied(kyoku_first):
+        return process_game(
+            [
+                _start_game(kyoku_first=kyoku_first),
+                _start_kyoku(),
+                _ryukyoku(deltas=(0, 0, 0, 0)),
+                _end_kyoku(),
+                _end_game(),
+            ]
+        )
+
+    def test_kyoku_first_0(self):
+        assert self._all_tied(0).final_rank == (1, 2, 3, 4)
+
+    def test_kyoku_first_2(self):
+        assert self._all_tied(2).final_rank == (3, 4, 1, 2)
+
+
+# --- mjai-py の tests/replay から移動（process_game と build_hora_contexts の突き合わせ） ---
+
+_H13 = '["1m","2m","3m","4m","5m","6m","7m","8m","9m","1p","2p","3p","4p"]'
+_START_KYOKU_X = (
+    '{{"type":"start_kyoku","bakaze":"E","kyoku":{k},"honba":0,"kyotaku":0,"oya":0,'
+    '"scores":[25000,25000,25000,25000],"doraMarker":"1m","tehais":[' + ",".join([_H13] * 4) + "]}}"
+)
+
+
+def test_process_game_and_contexts_match_replay():
+    from dagster_pipeline.yaku import build_hora_contexts
+    from mjai import parse_mjson_lines
+
+    lines = [
+        '{"type":"start_game","names":["p0","p1","p2","p3"],"kyokuFirst":0,"akaFlag":true}',
+        _START_KYOKU_X.format(k=1),
+        '{"type":"tsumo","actor":0,"pai":"1s"}',
+        '{"type":"hora","actor":0,"target":0,"deltas":[8000,-2000,-3000,-3000],"uraMarkers":[]}',
+        '{"type":"end_kyoku"}',
+        _START_KYOKU_X.format(k=2),
+        '{"type":"ryukyoku","deltas":[0,0,0,0]}',
+        '{"type":"end_kyoku"}',
+        '{"type":"end_game"}',
+    ]
+    events = parse_mjson_lines("\n".join(lines))
+    result = process_game(events)
+    contexts = build_hora_contexts(events)
+    assert len(result.kyoku_results) == 2
+    assert [len(c) for c in contexts] == [1, 0]
+    assert contexts[0][0].hora_tile == result.kyoku_results[0].hora_list[0].hora_tile

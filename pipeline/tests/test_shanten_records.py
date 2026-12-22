@@ -7,10 +7,11 @@ import polars as pl
 import pytest
 from dagster import build_asset_context
 from dagster_pipeline.assets import shanten
+from dagster_pipeline.processor import process_game
+from dagster_pipeline.shanten import shanten as calc_shanten
 from dagster_pipeline.silver_schema import ShantenSchema
 from dagster_pipeline.to_records import game_to_kawa_records, game_to_shanten_records
-from mjai import parse_mjson_lines, process_game
-from mjai.shanten import shanten as calc_shanten
+from mjai import parse_mjson_lines
 
 FIXTURES = Path(__file__).parents[2] / "mjai-py" / "tests" / "fixtures"
 # リーチ・鳴き・暗槓（手の中の 4 枚）を含む実対局ログ
@@ -97,6 +98,30 @@ def test_riichi_rows_exist():
     recs = game_to_shanten_records(result, events)
     assert any(r["in_riichi"] for r in recs)
     assert all(r["shanten_after"] == 0 for r in recs if r["in_riichi"])
+
+
+def test_discard_from_complete_hand():
+    """和了形（役なし・見逃し等）から打牌しても例外にならず、聴牌を保つ打牌を最善とする。"""
+    lines = [
+        '{"type":"start_game","names":["a","b","c","d"],"kyoku_first":0,"aka_flag":false}',
+        '{"type":"start_kyoku","bakaze":"E","dora_marker":"S","kyoku":1,"honba":0,"kyotaku":0,'
+        '"oya":0,"scores":[25000,25000,25000,25000],"tehais":[["1m","2m","3m","4p","5p","6p",'
+        '"7s","8s","9s","2s","3s","4s","N"],["1m","9m","1p","4p","5p","7p","5s","9s","W","N",'
+        '"P","P","F"],["6m","2p","7p","9p","1s","8s","9s","E","W","W","F","F","C"],'
+        '["1p","1p","3p","3p","3s","3s","4s","4s","9s","E","E","S","S"]]}',
+        '{"type":"tsumo","actor":0,"pai":"N"}',
+        '{"type":"dahai","actor":0,"pai":"N","tsumogiri":true}',
+        '{"type":"end_kyoku"}',
+        '{"type":"end_game"}',
+    ]
+    events = parse_mjson_lines("\n".join(lines))
+    recs = game_to_shanten_records(process_game(events), events, game_id="gid")
+    assert len(recs) == 1
+    r = recs[0]
+    assert r["shanten_before"] == -1
+    assert r["shanten_after"] == 0
+    assert r["best_ukeire_count"] is not None
+    assert r["best_ukeire_discards"]
 
 
 # ---------------------------------------------------------------------------

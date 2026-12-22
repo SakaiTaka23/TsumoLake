@@ -2,12 +2,13 @@
 
 from pathlib import Path
 
+from dagster_pipeline.processor import process_game
 from dagster_pipeline.to_records import (
     game_to_action_records,
     game_to_dahai_records,
     game_to_kyoku_records,
 )
-from mjai import parse_mjson_lines, process_game
+from mjai import parse_mjson_lines
 from mjai.types.events import (
     Dahai,
     EndGame,
@@ -176,16 +177,23 @@ class TestKakanActionRecords:
             tehais=(_HAND13, _HAND1_WITH_E, _HAND13, _HAND13),
         )
         events = [
-            _sg(), sk,
-            _tsumo(0, "E"), _dahai(0, "E", tsumogiri=True),
-            _pon(1, 0, "E", ("E", "E")), _dahai(1, "6m"),
-            _tsumo(2, "9p"), _dahai(2, "9p", True),
-            _tsumo(3, "9p"), _dahai(3, "9p", True),
-            _tsumo(0, "9p"), _dahai(0, "9p", True),
+            _sg(),
+            sk,
+            _tsumo(0, "E"),
+            _dahai(0, "E", tsumogiri=True),
+            _pon(1, 0, "E", ("E", "E")),
+            _dahai(1, "6m"),
+            _tsumo(2, "9p"),
+            _dahai(2, "9p", True),
+            _tsumo(3, "9p"),
+            _dahai(3, "9p", True),
+            _tsumo(0, "9p"),
+            _dahai(0, "9p", True),
             _tsumo(1, "E"),
             _kakan(1, "E", ("E", "E", "E")),
             _hora(2, 1, (0, -8000, 8000, 0)),
-            _ek(), _eg(),
+            _ek(),
+            _eg(),
         ]
         result = process_game(events)
         records = game_to_action_records(result, events)

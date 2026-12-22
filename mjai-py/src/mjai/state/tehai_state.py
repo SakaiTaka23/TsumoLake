@@ -1,9 +1,12 @@
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 from mjai.types.events import Ankan, Chi, Dahai, Daiminkan, Event, Kakan, Pon, StartKyoku, Tsumo
 from mjai.types.internal import KakanFuuro
 from mjai.types.tiles import Tile
+
+logger = logging.getLogger(__name__)
 
 TILE_ORDER: dict[str, int] = {
     "1m": 0,
@@ -55,8 +58,13 @@ def remove_tehai(tile: Tile, tehai: list[Tile]) -> list[Tile]:
     try:
         result.remove(tile)
     except ValueError:
-        pass
+        logger.warning("remove_tehai: tile %r not found in tehai %r (state mismatch?)", tile, tehai)
     return result
+
+
+def _tile_kind(tile: Tile) -> str:
+    """赤五を通常の五と同一視した牌種（末尾 r を除去）。"""
+    return tile.removesuffix("r")
 
 
 @dataclass
@@ -106,7 +114,7 @@ class TehaiState:
                 (
                     i
                     for i, f in enumerate(hand.fuuros)
-                    if isinstance(f, Pon) and (f.pai == event.pai or f.pai == event.consumed[0])
+                    if isinstance(f, Pon) and _tile_kind(f.pai) == _tile_kind(event.pai)
                 ),
                 None,
             )

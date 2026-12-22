@@ -99,8 +99,9 @@ def test_kawa_asset_excludes_ron(bronze):
 def test_ron_discard_reachable_via_hora_join(bronze):
     """hora(is_ron) と局キーで JOIN すると、放銃者のその局最後の打牌がロン牌になる。"""
     from dagster_pipeline.assets import _normalize_df_tiles
+    from dagster_pipeline.processor import process_game
     from dagster_pipeline.to_records import game_to_hora_records
-    from mjai import parse_mjson_lines, process_game
+    from mjai import parse_mjson_lines
 
     df = _run("2026-01-01")
     events = parse_mjson_lines(FIXTURE.read_text())

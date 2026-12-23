@@ -169,7 +169,7 @@ class TestKyokuState:
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
-        assert ks.riichi_players[0].is_ipatsu is True
+        assert ks.riichi_players[0].is_ippatsu is True
 
     def test_riichi_accepted_increments_kyotaku(self):
         start = _make_start_kyoku(kyotaku=0)
@@ -182,21 +182,21 @@ class TestKyokuState:
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         ks.handle(_pon(actor=1, target=2))
-        assert ks.riichi_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ippatsu is False
 
     def test_chi_clears_ipatsu(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         ks.handle(_chi(actor=1, target=0))
-        assert ks.riichi_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ippatsu is False
 
     def test_daiminkan_clears_ipatsu(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=2))
         ks.handle(_daiminkan(actor=1, target=0))
-        assert ks.riichi_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ippatsu is False
 
     def test_hora_appended_to_hora_players(self):
         start = _make_start_kyoku()
@@ -238,14 +238,14 @@ class TestKyokuState:
         ks.handle(_reach_accepted(actor=0))
         # reach player discards after reach_accepted -> ipatsu should clear
         ks.handle(_dahai(actor=0, pai="4p"))
-        assert ks.riichi_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ippatsu is False
 
     def test_kakan_clears_ipatsu_on_riichi_player(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(_reach_accepted(actor=0))
         ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
-        assert ks.riichi_players[0].is_ipatsu is False
+        assert ks.riichi_players[0].is_ippatsu is False
 
     def test_kakan_sets_last_pai_for_chankan(self):
         start = _make_start_kyoku()
@@ -253,27 +253,27 @@ class TestKyokuState:
         ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
         assert ks._last_pai == "E"
 
-    def test_kakan_sets_is_chankan_rinshan(self):
+    def test_kakan_sets_after_kan(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
-        assert ks.is_chankan_rinshan is True
+        assert ks.after_kan is True
 
-    def test_dahai_clears_is_chankan_rinshan(self):
+    def test_dahai_clears_after_kan(self):
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
         ks.handle(_dahai(actor=1, pai="1m"))
-        assert ks.is_chankan_rinshan is False
+        assert ks.after_kan is False
 
-    def test_tsumo_does_not_clear_is_chankan_rinshan(self):
-        # rinshan tsumo (after kakan) must keep is_chankan_rinshan True;
+    def test_tsumo_does_not_clear_after_kan(self):
+        # rinshan tsumo (after kakan) must keep after_kan True;
         # only a subsequent dahai should clear it
         start = _make_start_kyoku()
         ks = KyokuState(start)
         ks.handle(Kakan(type="kakan", actor=1, pai="E", consumed=("E", "E", "E")))
         ks.handle(_tsumo(actor=1, pai="1s"))
-        assert ks.is_chankan_rinshan is True
+        assert ks.after_kan is True
 
 
 # ---------------------------------------------------------------------------

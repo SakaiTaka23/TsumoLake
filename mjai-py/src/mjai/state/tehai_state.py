@@ -1,9 +1,8 @@
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
 from mjai.types.events import Ankan, Chi, Dahai, Daiminkan, Event, Kakan, Pon, StartKyoku, Tsumo
-from mjai.types.internal import KakanFuuro
+from mjai.types.internal import Fuuro, KakanFuuro
 from mjai.types.tiles import Tile
 
 logger = logging.getLogger(__name__)
@@ -71,7 +70,7 @@ def _tile_kind(tile: Tile) -> str:
 class HandState:
     tehai: list[Tile]
     tsumo: Tile | None = None
-    fuuros: list[Any] = field(default_factory=list)
+    fuuros: list[Fuuro] = field(default_factory=list)
 
 
 class TehaiState:
@@ -110,10 +109,10 @@ class TehaiState:
         elif isinstance(event, Kakan):
             hand = self._hands[event.actor]
             # find the source pon fuuro and replace with kakan
-            source_pon_index = next(
+            source_pon = next(
                 (
-                    i
-                    for i, f in enumerate(hand.fuuros)
+                    f
+                    for f in hand.fuuros
                     if isinstance(f, Pon) and _tile_kind(f.pai) == _tile_kind(event.pai)
                 ),
                 None,
@@ -123,8 +122,8 @@ class TehaiState:
                 hand.tehai = sort_hand(hand.tehai)
             hand.tehai = remove_tehai(event.pai, hand.tehai)
             hand.tsumo = None
-            if source_pon_index is not None:
-                source_pon = hand.fuuros.pop(source_pon_index)
+            if source_pon is not None:
+                hand.fuuros.remove(source_pon)
                 hand.fuuros.append(
                     KakanFuuro(
                         actor=event.actor,
@@ -141,5 +140,5 @@ class TehaiState:
     def get(self) -> list[HandState]:
         return self._hands
 
-    def fuuros(self) -> list[list[Any]]:
+    def fuuros(self) -> list[list[Fuuro]]:
         return [h.fuuros for h in self._hands]

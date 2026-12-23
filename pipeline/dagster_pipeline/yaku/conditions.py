@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from mjai.replay import GameReplay, HoraEvent
 from mjai.types.events import Event
+from mjai.types.internal import Fuuro
 
 
 @dataclass(frozen=True)
@@ -17,7 +17,7 @@ class HoraContext:
     is_tsumo: bool
     hora_tile: str
     tehai: list[str]
-    fuuros: list[Any]
+    fuuros: list[Fuuro]
     dora_markers: list[str]
     ura_markers: list[str]
     is_riichi: bool

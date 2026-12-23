@@ -18,7 +18,7 @@ from .events import (
     StartKyoku,
     Tsumo,
 )
-from .internal import KakanFuuro
+from .internal import Fuuro, KakanFuuro
 from .tiles import Tile
 
 __all__ = [
@@ -32,6 +32,7 @@ __all__ = [
     "EndGame",
     "EndKyoku",
     "Event",
+    "Fuuro",
     "Hora",
     "Kakan",
     "KakanFuuro",

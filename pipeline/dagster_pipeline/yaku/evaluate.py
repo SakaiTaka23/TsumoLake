@@ -1,49 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
-from typing import Any
 
+from mjai.types import Ankan, Chi, Daiminkan, Fuuro, Kakan, KakanFuuro, Pon
 from riichienv import Meld, MeldType, Wind, calculate_score
 from riichienv.hand import Conditions, HandEvaluator
 
 from dagster_pipeline.yaku.conditions import HoraContext
 from dagster_pipeline.yaku.tiles136 import TilePool
 
-# 9X indicator cycling: riichienv does not wrap 9→1 within a suit.
-# Tenhou treats 9m/9p/9s indicator as dora=1m/1p/1s respectively.
-# group indices: 9m=8, 9p=17, 9s=26 → 1m=0, 1p=9, 1s=18
-_NINE_TO_ONE_GROUP: dict[int, int] = {8: 0, 17: 9, 26: 18}
 _WIND_TO_ENUM = {
     "E": Wind.East,
     "S": Wind.South,
     "W": Wind.West,
     "N": Wind.North,
 }
-
-
-def _split_nine_indicators(
-    indicators: list[int],
-) -> tuple[list[int], list[int]]:
-    """Split indicators into (normal, nine_suit).
-
-    riichienv mis-cycles 9X → next group (9s→E, 9m→1p, 9p→1s) instead of
-    9X → 1X within the same suit. Strip the nine-suit indicators before
-    passing to riichienv and count their dora manually.
-    """
-    normal: list[int] = []
-    nines: list[int] = []
-    for ind in indicators:
-        (nines if ind // 4 in _NINE_TO_ONE_GROUP else normal).append(ind)
-    return normal, nines
-
-
-def _count_nine_cycling_dora(all_tile_tids: list[int], nine_inds: list[int]) -> int:
-    """Count 1X tiles that are dora because of a 9X indicator (suit cycling)."""
-    extra = 0
-    for ind in nine_inds:
-        one_group = _NINE_TO_ONE_GROUP[ind // 4]
-        extra += sum(1 for t in all_tile_tids if t // 4 == one_group)
-    return extra
 
 
 @dataclass(frozen=True)
@@ -57,45 +29,31 @@ class YakuResult:
     error: str | None = None
 
 
-def _get(obj: Any, attr: str) -> Any:
-    """Attribute or dict key access for Pydantic models and plain dicts."""
-    if isinstance(obj, dict):
-        return obj.get(attr)
-    return getattr(obj, attr, None)
-
-
-def _build_melds(fuuros: list[Any], pool: TilePool) -> list[Any]:
-    melds = []
+def _build_melds(fuuros: list[Fuuro], pool: TilePool) -> list[Meld]:
+    melds: list[Meld] = []
     for f in fuuros:
-        ftype = _get(f, "type")
-        actor = _get(f, "actor")
-
-        if ftype == "chi":
-            pai_tids = pool.take_many(list(_get(f, "consumed")) + [_get(f, "pai")])
-            melds.append(Meld(MeldType.Chi, sorted(pai_tids), True, actor))
-
-        elif ftype == "pon":
-            pai_tids = pool.take_many(list(_get(f, "consumed")) + [_get(f, "pai")])
-            melds.append(Meld(MeldType.Pon, sorted(pai_tids), True, actor))
-
-        elif ftype == "daiminkan":
-            pai_tids = pool.take_many(list(_get(f, "consumed")) + [_get(f, "pai")])
-            melds.append(Meld(MeldType.Daiminkan, sorted(pai_tids), True, actor))
-
-        elif ftype == "ankan":
-            pai_tids = pool.take_many(list(_get(f, "consumed")))
-            melds.append(Meld(MeldType.Ankan, sorted(pai_tids), False, actor))
-
-        elif ftype == "kakan":
-            # KakanFuuro: pon_consumed (2) + pai (1) + kakan pai (1) = 4 tiles
-            pon_consumed = _get(f, "pon_consumed")
-            if pon_consumed is not None:
-                all_tiles = list(pon_consumed) + [_get(f, "pon_pai"), _get(f, "pai")]
-            else:
+        actor = f.actor
+        match f:
+            case Chi():
+                pai_tids = pool.take_many([*f.consumed, f.pai])
+                melds.append(Meld(MeldType.Chi, sorted(pai_tids), True, actor))
+            case Pon():
+                pai_tids = pool.take_many([*f.consumed, f.pai])
+                melds.append(Meld(MeldType.Pon, sorted(pai_tids), True, actor))
+            case Daiminkan():
+                pai_tids = pool.take_many([*f.consumed, f.pai])
+                melds.append(Meld(MeldType.Daiminkan, sorted(pai_tids), True, actor))
+            case Ankan():
+                pai_tids = pool.take_many(list(f.consumed))
+                melds.append(Meld(MeldType.Ankan, sorted(pai_tids), False, actor))
+            case KakanFuuro():
+                # pon_consumed (2) + pon_pai (1) + kakan pai (1) = 4 tiles
+                pai_tids = pool.take_many([*f.pon_consumed, f.pon_pai, f.pai])
+                melds.append(Meld(MeldType.Kakan, sorted(pai_tids), True, actor))
+            case Kakan():
                 # Kakan event directly (source pon not found at state build time)
-                all_tiles = list(_get(f, "consumed")) + [_get(f, "pai")]
-            pai_tids = pool.take_many(all_tiles)
-            melds.append(Meld(MeldType.Kakan, sorted(pai_tids), True, actor))
+                pai_tids = pool.take_many([*f.consumed, f.pai])
+                melds.append(Meld(MeldType.Kakan, sorted(pai_tids), True, actor))
 
     return melds
 
@@ -110,14 +68,10 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
 
         melds = _build_melds(ctx.fuuros, pool)
 
-        # all physical tile IDs in this hand (closed + fuuro) for 9→1 cycling correction
         fuuro_tids: list[int] = [t for meld in melds for t in meld.tiles]
-        all_tile_tids = tiles_136_with_win + fuuro_tids
 
-        raw_dora = pool.take_many(ctx.dora_markers)
-        raw_ura = pool.take_many(ctx.ura_markers)
-        dora_indicators, nine_dora = _split_nine_indicators(raw_dora)
-        ura_indicators, nine_ura = _split_nine_indicators(raw_ura)
+        dora_indicators = pool.take_many(ctx.dora_markers)
+        ura_indicators = pool.take_many(ctx.ura_markers)
 
         cond = Conditions(
             tsumo=ctx.is_tsumo,
@@ -156,10 +110,6 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
         is_yakuman = bool(win_result.yakuman)
         yaku_names: list[str] = [y.name for y in win_result.yaku_list()]
 
-        if not is_yakuman:
-            han += _count_nine_cycling_dora(all_tile_tids, nine_dora)
-            han += _count_nine_cycling_dora(all_tile_tids, nine_ura)
-
         # Tenhou does not recognise double yakuman; cap at single (13 han)
         if is_yakuman and han > 13:
             han = 13
@@ -180,9 +130,12 @@ def evaluate_hora(ctx: HoraContext) -> YakuResult:
             error=None,
         )
 
-    except (KeyboardInterrupt, SystemExit):
+    except (KeyboardInterrupt, SystemExit, GeneratorExit, asyncio.CancelledError):
         raise
-    except BaseException as exc:  # noqa: BLE001 — catches PyO3 Rust panics
+    # PyO3 の Rust panic は pyo3_runtime.PanicException（BaseException 直下で Exception を
+    # 継承しない）として上がる。この型は実在のモジュールではなく import できないため、
+    # BaseException を捕捉して制御系の例外だけを再送出する。
+    except BaseException as exc:  # noqa: BLE001
         return YakuResult(None, None, [], None, False, False, str(exc))
 
 
@@ -204,7 +157,7 @@ def verify_against_deltas(ctx: HoraContext, result: YakuResult, actor_delta_gros
             _score_han(result.han), result.fu, ctx.is_oya, ctx.is_tsumo, ctx.honba
         )
         return score.total == observed
-    except (KeyboardInterrupt, SystemExit):
+    except (KeyboardInterrupt, SystemExit, GeneratorExit, asyncio.CancelledError):
         raise
-    except BaseException:  # noqa: BLE001
+    except BaseException:  # noqa: BLE001 — Rust panic（evaluate_hora 参照）
         return False

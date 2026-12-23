@@ -225,9 +225,7 @@ def _count_dora_in_tiles(tiles: list[str], actual_doras: list[str]) -> int:
     return sum(1 for t in tiles if _is_dora(t, actual_doras))
 
 
-def game_to_dahai_records(
-    _result: GameResult, events: list[Event], game_id: str = ""
-) -> list[dict[str, Any]]:
+def game_to_dahai_records(events: list[Event], game_id: str = "") -> list[dict[str, Any]]:
     """1打牌1行のレコードリストを返す。"""
     records: list[dict[str, Any]] = []
 
@@ -316,7 +314,6 @@ def _get_fuuro_types(fuuros: list[Any]) -> list[str]:
 
 
 def game_to_action_records(
-    result: GameResult,
     events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:
@@ -371,7 +368,7 @@ def game_to_action_records(
 
             riichi_player_ids = {rp.player_id for rp in ks.riichi_players}
             riichi_bitmask = sum(1 << pid for pid in riichi_player_ids)
-            ipatsu_bitmask = sum(1 << rp.player_id for rp in ks.riichi_players if rp.is_ipatsu)
+            ipatsu_bitmask = sum(1 << rp.player_id for rp in ks.riichi_players if rp.is_ippatsu)
             actor_in_riichi = bool(actor is not None and actor in riichi_player_ids)
 
             actor_riichi_index: int | None = None
@@ -450,7 +447,7 @@ def game_to_action_records(
                 "ipatsu_bitmask": ipatsu_bitmask,
                 "actor_in_riichi": actor_in_riichi,
                 "actor_wind": actor_wind,
-                "is_chankan_rinshan": ks.is_chankan_rinshan,
+                "is_chankan_rinshan": ks.after_kan,
                 "is_tenchiho_actor": is_tenchiho_actor,
                 "outcome_is_hora": False,
                 "outcome_hora_winners": [],
@@ -502,7 +499,6 @@ _KAWA_CALL_TYPES: frozenset[str] = frozenset({"chi", "pon", "daiminkan"})
 
 
 def game_to_kawa_records(
-    _result: GameResult,
     events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:
@@ -569,7 +565,6 @@ def game_to_kawa_records(
 
 
 def game_to_shanten_records(
-    _result: GameResult,
     events: list[Event],
     game_id: str = "",
 ) -> list[dict[str, Any]]:

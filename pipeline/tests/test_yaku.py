@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import pytest
+from mjai.types import Ankan, KakanFuuro
 
 # ---------------------------------------------------------------------------
 # optional dependency guards
@@ -108,6 +109,7 @@ def test_real_logs_match_rate():
 
     - 実データの場所: 環境変数 TSUMOLAKE_BRONZE_ROOT があればそれ、なければ
       リポジトリルートの lake/bronze/landing/tenhou（assets.py の _bronze_root と同じ）。
+      直下の *.mjson（平置き）が無ければ <year>/ 配下も探す。
       ディレクトリや .mjson が無い環境（CI など）では skip する。
     - サンプル: ファイル名をソートして先頭 REAL_LOG_SAMPLE_SIZE (=300) 件（決定的）。
     - 対象: 1 局に和了が 1 件だけの局（ダブロンは検算しない）。
@@ -121,7 +123,9 @@ def test_real_logs_match_rate():
     if not LOG_DIR.exists():
         pytest.skip(f"Log directory not found: {LOG_DIR}")
 
-    log_files = sorted(LOG_DIR.glob("*.mjson"))[:REAL_LOG_SAMPLE_SIZE]
+    # 平置き（tenhou/*.mjson）と、ドキュメントの配置（tenhou/<year>/*.mjson）の両方を探す
+    log_files = sorted(LOG_DIR.glob("*.mjson")) or sorted(LOG_DIR.glob("*/*.mjson"))
+    log_files = log_files[:REAL_LOG_SAMPLE_SIZE]
     if not log_files:
         pytest.skip("No .mjson files found in log directory")
 
@@ -494,8 +498,8 @@ def _kan_ctx(tehai, hora_tile, fuuros):
             ["5m", "6m", "7m", "2p", "2p", "2s", "3s"],
             "1s",
             [
-                {"type": "ankan", "actor": 0, "consumed": ["W", "W", "W", "W"]},
-                {"type": "ankan", "actor": 0, "consumed": ["2m", "2m", "2m", "2m"]},
+                Ankan(type="ankan", actor=0, consumed=("W", "W", "W", "W")),
+                Ankan(type="ankan", actor=0, consumed=("2m", "2m", "2m", "2m")),
             ],
         ),
         # 加槓2つ（実データ 2026010103gm-...6c81feda 局10 の形）
@@ -503,22 +507,22 @@ def _kan_ctx(tehai, hora_tile, fuuros):
             ["2p", "2p", "2p", "6p", "6p", "1s", "3s"],
             "2s",
             [
-                {
-                    "type": "kakan",
-                    "actor": 0,
-                    "pai": "S",
-                    "consumed": ["S", "S", "S"],
-                    "pon_pai": "S",
-                    "pon_consumed": ["S", "S"],
-                },
-                {
-                    "type": "kakan",
-                    "actor": 0,
-                    "pai": "1m",
-                    "consumed": ["1m", "1m", "1m"],
-                    "pon_pai": "1m",
-                    "pon_consumed": ["1m", "1m"],
-                },
+                KakanFuuro(
+                    actor=0,
+                    pai="S",
+                    consumed=("S", "S", "S"),
+                    pon_target=1,
+                    pon_pai="S",
+                    pon_consumed=("S", "S"),
+                ),
+                KakanFuuro(
+                    actor=0,
+                    pai="1m",
+                    consumed=("1m", "1m", "1m"),
+                    pon_target=1,
+                    pon_pai="1m",
+                    pon_consumed=("1m", "1m"),
+                ),
             ],
         ),
     ],

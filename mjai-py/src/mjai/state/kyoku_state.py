@@ -21,7 +21,7 @@ from mjai.types.tiles import Tile
 @dataclass
 class RiichiPlayerInfo:
     player_id: PlayerID
-    is_ipatsu: bool
+    is_ippatsu: bool
     is_double_riichi: bool
 
 
@@ -42,7 +42,9 @@ class KyokuState:
         self.kyotaku = start.kyotaku
         self.bakaze = start.bakaze
         self.oya = start.oya
-        self.is_chankan_rinshan = False
+        # カン（暗槓・大明槓・加槓）の直後かどうか。カンで True、次の Dahai で False。
+        # 嶺上ツモ（ツモ和了が嶺上開花）と槍槓（加槓へのロン）の判定の両方に使う。
+        self.after_kan = False
         self.is_tenchiho: list[bool] = [True, True, True, True]
         self.riichi_players: list[RiichiPlayerInfo] = []
         self.hora_players: list[HoraPlayerInfo] = []
@@ -61,7 +63,7 @@ class KyokuState:
             self.riichi_players.append(
                 RiichiPlayerInfo(
                     player_id=event.actor,
-                    is_ipatsu=True,
+                    is_ippatsu=True,
                     is_double_riichi=self._pending_riichi_double.pop(event.actor, False),
                 )
             )
@@ -70,18 +72,18 @@ class KyokuState:
             self.is_tenchiho = [False, False, False, False]
             self._is_double_riichi = [False, False, False, False]
             for rp in self.riichi_players:
-                rp.is_ipatsu = False
+                rp.is_ippatsu = False
 
         if isinstance(event, (Ankan, Daiminkan, Kakan)):
-            self.is_chankan_rinshan = True
+            self.after_kan = True
 
         if isinstance(event, Dahai):
-            self.is_chankan_rinshan = False
+            self.after_kan = False
             self.is_tenchiho[event.actor] = False
             self._is_double_riichi[event.actor] = False
             for rp in self.riichi_players:
                 if rp.player_id == event.actor:
-                    rp.is_ipatsu = False
+                    rp.is_ippatsu = False
             self._last_pai = event.pai
 
         if isinstance(event, Tsumo):

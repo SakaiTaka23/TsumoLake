@@ -147,8 +147,7 @@ class TestKakanActionRecords:
         # so the kakan record itself carries ['pon'] (pre-upgrade).
         # The hora record (post-upgrade) must carry ['kakan'].
         events = _make_pon_kakan_events()
-        result = process_game(events)
-        records = game_to_action_records(result, events)
+        records = game_to_action_records(events)
         kakan_records = [
             r for r in records if r.get("action_type") == "kakan" and r.get("actor") == 1
         ]
@@ -195,8 +194,7 @@ class TestKakanActionRecords:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        records = game_to_action_records(result, events)
+        records = game_to_action_records(events)
         hora_records = [r for r in records if r.get("action_type") == "hora"]
         assert len(hora_records) == 1
         assert hora_records[0].get("is_chankan_rinshan") is True, (
@@ -351,21 +349,18 @@ class TestDahaiRecords:
 
     def test_returns_list(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert isinstance(recs, list)
 
     def test_dahai_count_matches_dahai_events(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         dahai_count = sum(1 for e in events if e.type == "dahai")
         assert len(recs) == dahai_count
 
     def test_required_fields_present(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         required = [
             "game_id",
             "kyoku_seq",
@@ -389,35 +384,30 @@ class TestDahaiRecords:
 
     def test_game_id_propagated(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events, game_id="test_game")
+        recs = game_to_dahai_records(events, game_id="test_game")
         for rec in recs:
             assert rec["game_id"] == "test_game"
 
     def test_first_dahai_tsumo_tile(self):
         # actor 0 の1枚目の打牌は tsumo=9p なので tsumo_tile == "9p"
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["tsumo_tile"] == "9p"
 
     def test_first_dahai_tehai_before_contains_tsumo(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert "9p" in recs[0]["tehai_before"]
 
     def test_tehai_after_has_one_fewer(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             assert len(rec["tehai_after"]) == len(rec["tehai_before"]) - 1
 
     def test_tehai_after_excludes_pai(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             pai = rec["pai"]
             before_count = rec["tehai_before"].count(pai)
@@ -427,49 +417,42 @@ class TestDahaiRecords:
     def test_is_riichi_discard_second_dahai(self):
         # 2枚目の dahai はリーチ宣言後なので is_riichi_discard=True
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["is_riichi_discard"] is False
         assert recs[1]["is_riichi_discard"] is True
 
     def test_score_actor_matches_scores(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         # 最初の打牌時点 scores は全員 25000
         assert recs[0]["score_actor"] == 25000
 
     def test_score_max_opponent(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["score_max_opponent"] == 25000
 
     def test_kawa_lengths_initial(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         # 最初の打牌時点で捨て牌は0枚
         assert recs[0]["kawa_lengths"] == [0, 0, 0, 0]
 
     def test_kawa_lengths_after_first_dahai(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         # 2枚目の打牌時点で actor 0 の捨て牌は 1 枚
         assert recs[1]["kawa_lengths"][0] == 1
 
     def test_kyoku_seq_zero(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             assert rec["kyoku_seq"] == 0
 
     def test_outcome_tile_was_called_false_when_not_called(self):
         events = self._make_simple_riichi_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         # このゲームでは ron / 鳴きはない
         for rec in recs:
             assert rec["outcome_tile_was_called"] is False
@@ -485,8 +468,7 @@ class TestDahaiRecords:
             ),
             EndGame(type="end_game"),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs == []
 
     def test_multi_kyoku_kyoku_seq(self):
@@ -504,8 +486,7 @@ class TestDahaiRecords:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert len(recs) == 2
         assert recs[0]["kyoku_seq"] == 0
         assert recs[1]["kyoku_seq"] == 1
@@ -521,8 +502,7 @@ class TestDahaiRecords:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert len(recs) == 1
         assert recs[0]["outcome_tile_was_called"] is True
         assert recs[0]["outcome_tile_called_by"] == 1
@@ -538,8 +518,7 @@ class TestDahaiRecords:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["dora_count_in_discard"] == 1
 
     def test_dora_count_in_discard_for_non_dora(self):
@@ -553,8 +532,7 @@ class TestDahaiRecords:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["dora_count_in_discard"] == 0
 
     def test_dora_count_red_five_counts_as_dora(self):
@@ -593,8 +571,7 @@ class TestDahaiRecords:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["dora_count_in_discard"] == 1
 
 
@@ -607,8 +584,7 @@ class TestDahaiRecordsFixture:
     def test_full_sequence_dahai_count(self):
         text = (FIXTURES / "game_full_sequence.mjson").read_text()
         events = parse_mjson_lines(text)
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         dahai_count = sum(1 for e in events if e.type == "dahai")
         assert len(recs) == dahai_count
 
@@ -617,7 +593,6 @@ class TestDahaiRecordsFixture:
         # is_riichi_discard=True の行はゼロ
         text = (FIXTURES / "game_full_sequence.mjson").read_text()
         events = parse_mjson_lines(text)
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         reach_discards = [r for r in recs if r["is_riichi_discard"]]
         assert len(reach_discards) == 0

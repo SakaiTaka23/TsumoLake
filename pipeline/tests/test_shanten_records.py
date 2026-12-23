@@ -27,13 +27,12 @@ def _load(name: str):
 @pytest.fixture(scope="module", params=REAL_FIXTURES)
 def game(request):
     result, events = _load(request.param)
-    return events, game_to_shanten_records(result, events, game_id="gid")
+    return events, game_to_shanten_records(events, game_id="gid")
 
 
 def test_keys_match_kawa(game):
     events, recs = game
-    result = process_game(events)
-    kawa = game_to_kawa_records(result, events, game_id="gid")
+    kawa = game_to_kawa_records(events, game_id="gid")
     assert sorted(tuple(r[k] for k in KEY) for r in recs) == sorted(
         tuple(r[k] for k in KEY) for r in kawa
     )
@@ -95,7 +94,7 @@ def test_in_riichi_after_declaration(game):
 def test_riichi_rows_exist():
     """fixture にリーチ後の打牌が含まれている（in_riichi の分岐が実際に通る）。"""
     result, events = _load("double_riichi.mjson")
-    recs = game_to_shanten_records(result, events)
+    recs = game_to_shanten_records(events)
     assert any(r["in_riichi"] for r in recs)
     assert all(r["shanten_after"] == 0 for r in recs if r["in_riichi"])
 
@@ -115,7 +114,7 @@ def test_discard_from_complete_hand():
         '{"type":"end_game"}',
     ]
     events = parse_mjson_lines("\n".join(lines))
-    recs = game_to_shanten_records(process_game(events), events, game_id="gid")
+    recs = game_to_shanten_records(events, game_id="gid")
     assert len(recs) == 1
     r = recs[0]
     assert r["shanten_before"] == -1

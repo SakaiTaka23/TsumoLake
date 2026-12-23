@@ -1,7 +1,7 @@
 [project]
 name = "mjai-py"
 version = "0.1.0"
-description = "Add your description here"
+description = "MJAI 形式の麻雀対局ログのパーサー・ゲーム状態管理・再生ライブラリ"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

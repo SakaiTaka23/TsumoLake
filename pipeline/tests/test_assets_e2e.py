@@ -48,12 +48,11 @@ def test_actions_late_non_null_column_inferred(bronze):
     """
     import polars as pl
     from dagster_pipeline.assets import _rows_to_df
-    from dagster_pipeline.processor import process_game
     from dagster_pipeline.to_records import game_to_action_records
     from mjai import parse_mjson_lines
 
     events = parse_mjson_lines(FIXTURE.read_text())
-    rows = game_to_action_records(process_game(events), events, game_id=GAME_ID)
+    rows = game_to_action_records(events, game_id=GAME_ID)
     assert len(rows) > 100
     assert all(r["outcome_hora_han"] is None for r in rows[:100]), "fixture の前提が崩れている"
 
@@ -61,3 +60,56 @@ def test_actions_late_non_null_column_inferred(bronze):
     df = actions(build_asset_context(partition_key="2026-01-15"))
     assert df.schema["outcome_hora_han"] == pl.Int64
     assert df["outcome_hora_han"].drop_nulls().len() > 0
+
+
+def test_missing_bronze_dir_warns(tmp_path, monkeypatch):
+    """Bronze ディレクトリが無いと 0 件のまま成功するので、警告ログで気づけるようにする。"""
+    missing = tmp_path / "no_such_dir"
+    monkeypatch.setenv("TSUMOLAKE_BRONZE_ROOT", str(missing))
+    monkeypatch.setenv("TSUMOLAKE_QUARANTINE_ROOT", str(tmp_path / "quarantine"))
+    messages: list[str] = []
+
+    class _Log:
+        def __getattr__(self, level):
+            return lambda msg, *a, **k: messages.append(f"{level}: {msg}")
+
+    context = build_asset_context(partition_key="2026-01-01")
+    monkeypatch.setattr(type(context), "log", _Log(), raising=False)
+    df = games(context)
+
+    assert df.height == 0
+    assert any("warning" in m and str(missing) in m and "存在しません" in m for m in messages)
+    assert any("warning" in m and "games" in m and "0 件" in m for m in messages)
+
+
+def _capture_log(monkeypatch, context):
+    messages: list[str] = []
+
+    class _Log:
+        def __getattr__(self, level):
+            return lambda msg, *a, **k: messages.append(f"{level}: {msg}")
+
+    monkeypatch.setattr(type(context), "log", _Log(), raising=False)
+    return messages
+
+
+def test_missing_bronze_dir_warns_once_for_monthly_asset(tmp_path, monkeypatch):
+    """monthly アセットは日数分 _load_bronze_files を呼ぶが、ディレクトリ不在の警告は 1 回だけ。"""
+    monkeypatch.setenv("TSUMOLAKE_BRONZE_ROOT", str(tmp_path / "no_such_dir"))
+    monkeypatch.setenv("TSUMOLAKE_QUARANTINE_ROOT", str(tmp_path / "quarantine"))
+    context = build_asset_context(partition_key="2026-01-01")
+    messages = _capture_log(monkeypatch, context)
+    games(context)
+    assert sum("存在しません" in m for m in messages) == 1
+
+
+def test_hora_empty_month_does_not_warn_about_bronze_placement(tmp_path, monkeypatch):
+    """Bronze はあるが和了が 0 件（正常）の月では「0 件」警告を出さない。"""
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    monkeypatch.setenv("TSUMOLAKE_BRONZE_ROOT", str(bronze))
+    monkeypatch.setenv("TSUMOLAKE_QUARANTINE_ROOT", str(tmp_path / "quarantine"))
+    context = build_asset_context(partition_key="2026-01-01")
+    messages = _capture_log(monkeypatch, context)
+    assert hora(context).height == 0
+    assert not any("処理対象が 0 件" in m for m in messages)

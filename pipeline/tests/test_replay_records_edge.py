@@ -76,7 +76,7 @@ def _chankan_double_ron():
 
 
 def _hora_rows(events):
-    records = game_to_action_records(process_game(events), events, game_id="g")
+    records = game_to_action_records(events, game_id="g")
     return [r for r in records if r["action_type"] == "hora"]
 
 
@@ -116,7 +116,7 @@ def test_ryukyoku_outcome_deltas():
         _ek(),
         _eg(),
     ]
-    records = game_to_action_records(process_game(events), events, game_id="g")
+    records = game_to_action_records(events, game_id="g")
     assert [r["action_type"] for r in records] == ["tsumo", "dahai", "ryukyoku"]
     for r in records:
         assert r["outcome_is_hora"] is False
@@ -138,14 +138,14 @@ _INCOMPLETE = [
 
 
 def test_incomplete_kyoku_not_in_action_records():
-    records = game_to_action_records(process_game(_INCOMPLETE), _INCOMPLETE, game_id="g")
+    records = game_to_action_records(_INCOMPLETE, game_id="g")
     assert {r["kyoku_seq"] for r in records} == {0}
     assert len(records) == 2
 
 
 def test_incomplete_kyoku_keeps_shanten_rows():
     """旧仕様の固定: shanten は未完局でも行を出力する（action / kawa と異なる）。"""
-    records = game_to_shanten_records(process_game(_INCOMPLETE), _INCOMPLETE, game_id="g")
+    records = game_to_shanten_records(_INCOMPLETE, game_id="g")
     assert [(r["kyoku_seq"], r["discard_seq"]) for r in records] == [(0, 0), (1, 0)]
 
 
@@ -161,7 +161,7 @@ def test_dora_event_not_counted_in_event_seq():
         _ek(),
         _eg(),
     ]
-    records = game_to_action_records(process_game(events), events, game_id="g")
+    records = game_to_action_records(events, game_id="g")
     assert [r["action_type"] for r in records] == ["tsumo", "dahai", "tsumo", "dahai"]
     assert [r["event_seq"] for r in records] == [0, 1, 2, 3]
     assert records[1]["dora_markers"] == ["1m"]

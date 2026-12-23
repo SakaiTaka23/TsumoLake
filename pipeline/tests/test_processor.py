@@ -172,7 +172,7 @@ class TestReachHoraFlow:
         assert len(result.kyoku_results) == 1
 
     def test_riichi_accepted_deducts_before_hora_deltas(self):
-        """scores_before=25000 each; reach_accepted -> p0: 24000; hora deltas [+9000,-3000,-3000,-3000]"""
+        """scores_before=25000 each; reach_accepted -> p0: 24000; hora deltas +9000/-3000 x3"""
         result = process_game(make_riichi_hora_events())
         kr = result.kyoku_results[0]
         assert kr.scores_after[0] == 25000 - 1000 + 9000  # 33000
@@ -358,12 +358,13 @@ class TestGameResultStructure:
 # ---------------------------------------------------------------------------
 
 
-def _double_ron_events(ura0, ura2):
+def _double_ron_events(ura0, ura2, riichi=(0, 2)):
+    """riichi: 立直が成立している actor（それ以外は立直なし）。"""
+    reach = [e for a in riichi for e in (_riichi(actor=a), _reach_accepted(actor=a))]
     return [
         _start_game(),
         _start_kyoku(scores=(25000, 25000, 25000, 25000), dora_marker="5m", oya=3, kyoku=4),
-        _riichi(actor=0),
-        _riichi(actor=2),
+        *reach,
         _hora(actor=0, target=3, deltas=(8000, 0, 0, -8000), ura_markers=ura0),
         _hora(actor=2, target=3, deltas=(0, 0, 8000, -8000), ura_markers=ura2),
         _end_kyoku(),
@@ -377,7 +378,7 @@ class TestUraDoraMarkers:
         assert r.kyoku_results[0].ura_dora_markers == ["2p"]
 
     def test_double_ron_one_riichi(self):
-        r = process_game(_double_ron_events([], ["3p"]))
+        r = process_game(_double_ron_events([], ["3p"], riichi=(2,)))
         assert r.kyoku_results[0].ura_dora_markers == ["3p"]
 
     def test_double_ron_disagreeing_takes_longest(self):
@@ -397,7 +398,7 @@ class TestTieBreakKyokuFirst:
         return process_game(
             [
                 _start_game(kyoku_first=kyoku_first),
-                _start_kyoku(),
+                _start_kyoku(oya=kyoku_first),  # 起家 = 初局の親
                 _ryukyoku(deltas=(0, 0, 0, 0)),
                 _end_kyoku(),
                 _end_game(),
@@ -440,4 +441,7 @@ def test_process_game_and_contexts_match_replay():
     contexts = build_hora_contexts(events)
     assert len(result.kyoku_results) == 2
     assert [len(c) for c in contexts] == [1, 0]
-    assert contexts[0][0].hora_tile == result.kyoku_results[0].hora_list[0].hora_tile
+    hora0 = result.kyoku_results[0].hora_list[0]
+    assert contexts[0][0].hora_tile == hora0.hora_tile
+    assert hora0.actor == 0
+    assert hora0.deltas == (8000, -2000, -3000, -3000)

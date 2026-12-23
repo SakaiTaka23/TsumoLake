@@ -38,11 +38,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any
 
 from mjai.state.game_state import GameState
 from mjai.types.common import PlayerID
 from mjai.types.events import Dahai, Event, Hora, Kakan, StartGame, StartKyoku
+from mjai.types.internal import Fuuro
 from mjai.types.tiles import Tile
 
 
@@ -57,7 +57,7 @@ class HoraEvent:
     is_tsumo: bool
     hora_tile: Tile
     tehai: list[Tile]  # 和了牌を含まない手牌（ツモ牌も含まない）
-    fuuros: list[Any]
+    fuuros: list[Fuuro]
     dora_markers: list[Tile]
     ura_markers: list[Tile]  # 立直していなければ []
     is_riichi: bool
@@ -126,12 +126,12 @@ def _build_hora_event(
             is_riichi, is_double_riichi, is_ippatsu = (
                 True,
                 player.is_double_riichi,
-                player.is_ipatsu,
+                player.is_ippatsu,
             )
             break
 
     is_chankan = not is_tsumo and ron_source is not None and ron_source.type == "kakan"
-    is_rinshan = is_tsumo and ks.is_chankan_rinshan
+    is_rinshan = is_tsumo and ks.after_kan
     # 嶺上ツモも山を1枚消費する（王牌補充）ため remaining は全ツモ数ベース
     wall_empty = state.kawa_state.remaining == 0
 

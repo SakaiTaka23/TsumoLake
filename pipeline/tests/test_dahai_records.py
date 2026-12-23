@@ -104,8 +104,7 @@ class TestActionTypeDahai:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_action_records(result, events)
+        recs = game_to_action_records(events)
         dahai_rows = [r for r in recs if r["action_type"] == "dahai"]
         assert len(dahai_rows) == 2
         for row in dahai_rows:
@@ -124,8 +123,7 @@ class TestActionTypeDahai:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         dahai_count = sum(1 for e in events if e.type == "dahai")
         assert len(recs) == dahai_count
 
@@ -153,15 +151,13 @@ class TestTehaiBeforeAfter:
 
     def test_tehai_before_not_empty(self):
         events = self._make_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             assert len(rec["tehai_before"]) > 0
 
     def test_tehai_after_is_tehai_before_minus_pai(self):
         events = self._make_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             before = list(rec["tehai_before"])
             pai = rec["pai"]
@@ -170,8 +166,7 @@ class TestTehaiBeforeAfter:
 
     def test_tehai_after_len_one_fewer(self):
         events = self._make_events()
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             assert len(rec["tehai_after"]) == len(rec["tehai_before"]) - 1
 
@@ -186,8 +181,7 @@ class TestTehaiBeforeAfter:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert "7s" in recs[0]["tehai_before"]
 
 
@@ -212,10 +206,9 @@ class TestReachDiscardActorInReach:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        action_recs = game_to_action_records(result, events)
+        action_recs = game_to_action_records(events)
 
-        dahai_recs = game_to_dahai_records(result, events)
+        dahai_recs = game_to_dahai_records(events)
         reach_discard_rows = [r for r in dahai_recs if r["is_riichi_discard"]]
         assert len(reach_discard_rows) == 1
 
@@ -246,8 +239,7 @@ class TestReachDiscardActorInReach:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_action_records(result, events)
+        recs = game_to_action_records(events)
         first_dahai = next(r for r in recs if r["action_type"] == "dahai" and r["actor"] == 0)
         assert first_dahai["actor_in_riichi"] is False
 
@@ -269,8 +261,7 @@ class TestOutcomeTileCalledBy:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         called_rows = [r for r in recs if r["outcome_tile_was_called"]]
         assert len(called_rows) == 1
         assert called_rows[0]["outcome_tile_called_by"] is not None
@@ -288,8 +279,7 @@ class TestOutcomeTileCalledBy:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             if not rec["outcome_tile_was_called"]:
                 assert rec["outcome_tile_called_by"] is None
@@ -310,8 +300,7 @@ class TestOutcomeTileCalledBy:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        kawa_recs = game_to_kawa_records(result, events)
+        kawa_recs = game_to_kawa_records(events)
         p0_discards = [r for r in kawa_recs if r["player_id"] == 0]
         assert len(p0_discards) == 1
         assert p0_discards[0]["was_called"] is True
@@ -337,8 +326,7 @@ class TestScoreActor:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         assert recs[0]["score_actor"] == init_scores[0]
 
     def test_score_actor_equals_action_records_scores_actor(self):
@@ -354,9 +342,8 @@ class TestScoreActor:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        dahai_recs = game_to_dahai_records(result, events)
-        action_recs = game_to_action_records(result, events)
+        dahai_recs = game_to_dahai_records(events)
+        action_recs = game_to_action_records(events)
 
         action_dahai = [r for r in action_recs if r["action_type"] == "dahai"]
         assert len(action_dahai) == len(dahai_recs)
@@ -383,9 +370,8 @@ class TestScoreActor:
             _ek(),
             _eg(),
         ]
-        result = process_game(events)
-        dahai_recs = game_to_dahai_records(result, events)
-        action_recs = game_to_action_records(result, events)
+        dahai_recs = game_to_dahai_records(events)
+        action_recs = game_to_action_records(events)
         action_dahai = [r for r in action_recs if r["action_type"] == "dahai"]
 
         for d_rec, a_rec in zip(dahai_recs, action_dahai):
@@ -408,7 +394,7 @@ class TestDahaiRecordsFixtureQA:
     def test_tehai_before_after_invariant_full_game(self):
         """全対局データで tehai_after = tehai_before - pai。"""
         result, events = self._load()
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             before = list(rec["tehai_before"])
             before.remove(rec["pai"])
@@ -419,7 +405,7 @@ class TestDahaiRecordsFixtureQA:
     def test_called_consistency_full_game(self):
         """was_called=True の行はすべて called_by が非 null。"""
         result, events = self._load()
-        recs = game_to_dahai_records(result, events)
+        recs = game_to_dahai_records(events)
         for rec in recs:
             if rec["outcome_tile_was_called"]:
                 assert rec["outcome_tile_called_by"] is not None
@@ -427,8 +413,8 @@ class TestDahaiRecordsFixtureQA:
     def test_score_actor_consistency_full_game(self):
         """全対局: score_actor == action_records の scores[actor]。"""
         result, events = self._load()
-        dahai_recs = game_to_dahai_records(result, events)
-        action_recs = game_to_action_records(result, events)
+        dahai_recs = game_to_dahai_records(events)
+        action_recs = game_to_action_records(events)
         action_dahai = [r for r in action_recs if r["action_type"] == "dahai"]
         assert len(dahai_recs) == len(action_dahai)
         for d_rec, a_rec in zip(dahai_recs, action_dahai):

@@ -1,8 +1,10 @@
 from mjai.types.events import Dora, Event, StartKyoku
-from mjai.types.tiles import Tile
+from mjai.types.tiles import VALID_TILES, Tile
 
 
 def calc_actual_dora(tile: Tile) -> Tile:
+    if tile not in VALID_TILES:
+        raise ValueError(f"invalid dora indicator: {tile!r}")
     for suit in ("m", "p", "s"):
         if tile.endswith(suit):
             num_str = tile[:-1]
@@ -27,7 +29,7 @@ def calc_actual_dora(tile: Tile) -> Tile:
     if tile == "5sr":
         return "6s"
 
-    return tile
+    raise ValueError(f"invalid dora indicator: {tile!r}")
 
 
 class DoraState:

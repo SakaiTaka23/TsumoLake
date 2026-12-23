@@ -176,6 +176,28 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
     return results
 
 
+def _warn_missing_bronze(context: AssetExecutionContext) -> None:
+    """Bronze ディレクトリが無ければ警告する。アセット 1 回の実行につき 1 回だけ呼ぶ。"""
+    bronze_root = _bronze_root(context.partition_key[:4])
+    if not bronze_root.is_dir():
+        context.log.warning(
+            f"bronze ディレクトリが存在しません: {bronze_root} "
+            "(配置は tenhou/<year>/。平置きなら TSUMOLAKE_BRONZE_ROOT で指定する)"
+        )
+
+
+def _warn_empty(context: AssetExecutionContext, name: str) -> None:
+    """パーティション全体で処理対象が 0 件のとき警告する（出力・成否は変えない）。
+
+    和了なしの月など 0 件が正常にありうるアセット（hora / actions / kawa / shanten）では
+    呼ばない。対局が 0 件なら games / kyoku が空になるので、この 2 つで検知できる。
+    """
+    context.log.warning(
+        f"{name}: パーティション {context.partition_key} の処理対象が 0 件です。"
+        f"Bronze の配置（{_bronze_root(context.partition_key[:4])}）を確認してください"
+    )
+
+
 @asset(
     partitions_def=monthly_partitions,
     key_prefix="silver",
@@ -183,6 +205,7 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
     group_name="silver",
 )
 def games(context: AssetExecutionContext) -> pl.DataFrame:
+    _warn_missing_bronze(context)
     year_str, month_str = context.partition_key[:7].split("-")
     _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
@@ -204,6 +227,7 @@ def games(context: AssetExecutionContext) -> pl.DataFrame:
                 }
             )
     if not rows:
+        _warn_empty(context, "games")
         return pl.DataFrame()
     df = GamesSchema.validate(_normalize_df_tiles(_rows_to_df(rows)), lazy=True)
     context.log.info(f"games: {df.height} 行")
@@ -217,6 +241,7 @@ def games(context: AssetExecutionContext) -> pl.DataFrame:
     group_name="silver",
 )
 def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
+    _warn_missing_bronze(context)
     year_str, month_str = context.partition_key[:7].split("-")
     _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
@@ -232,6 +257,7 @@ def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
                 rec["month"] = month
             rows.extend(recs)
     if not rows:
+        _warn_empty(context, "kyoku")
         return pl.DataFrame()
     df = KyokuSchema.validate(_normalize_df_tiles(_rows_to_df(rows)), lazy=True)
     context.log.info(f"kyoku: {df.height} 行")
@@ -245,6 +271,7 @@ def kyoku(context: AssetExecutionContext) -> pl.DataFrame:
     group_name="silver",
 )
 def hora(context: AssetExecutionContext) -> pl.DataFrame:
+    _warn_missing_bronze(context)
     year_str, month_str = context.partition_key[:7].split("-")
     _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
@@ -274,10 +301,11 @@ def hora(context: AssetExecutionContext) -> pl.DataFrame:
     group_name="silver",
 )
 def actions(context: AssetExecutionContext) -> pl.DataFrame:
+    _warn_missing_bronze(context)
     date_str = context.partition_key.replace("-", "")
     rows = []
     for game_id, game_date, year, month, result, events in _load_bronze_files(date_str, context):
-        recs = game_to_action_records(result, events, game_id=game_id)
+        recs = game_to_action_records(events, game_id=game_id)
         for rec in recs:
             rec["source"] = "tenhou"
             rec["game_date"] = game_date
@@ -304,6 +332,7 @@ def actions(context: AssetExecutionContext) -> pl.DataFrame:
     group_name="silver",
 )
 def kawa(context: AssetExecutionContext) -> pl.DataFrame:
+    _warn_missing_bronze(context)
     year_str, month_str = context.partition_key[:7].split("-")
     _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
@@ -312,7 +341,7 @@ def kawa(context: AssetExecutionContext) -> pl.DataFrame:
         for game_id, game_date, year, month, result, events in _load_bronze_files(
             date_str, context
         ):
-            recs = game_to_kawa_records(result, events, game_id=game_id)
+            recs = game_to_kawa_records(events, game_id=game_id)
             for rec in recs:
                 rec["source"] = "tenhou"
                 rec["game_date"] = game_date
@@ -341,6 +370,7 @@ def kawa(context: AssetExecutionContext) -> pl.DataFrame:
 )
 def shanten(context: AssetExecutionContext) -> pl.DataFrame:
     """打牌ごとのシャンテン数・有効牌。キーは kawa と同じ。"""
+    _warn_missing_bronze(context)
     year_str, month_str = context.partition_key[:7].split("-")
     _, last_day = calendar.monthrange(int(year_str), int(month_str))
     rows = []
@@ -350,7 +380,7 @@ def shanten(context: AssetExecutionContext) -> pl.DataFrame:
             date_str, context
         ):
             try:
-                recs = game_to_shanten_records(result, events, game_id=game_id)
+                recs = game_to_shanten_records(events, game_id=game_id)
             except ValueError:
                 # 手牌枚数の不整合など。対局単位でスキップして他の対局は書き出す
                 context.log.error(f"shanten: {game_id} — 計算失敗\n{traceback.format_exc()}")

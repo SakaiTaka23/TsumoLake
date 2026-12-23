@@ -128,10 +128,11 @@ uv run dagster asset materialize -m dagster_pipeline --select silver/shanten --p
    | `HoraEvent` の和了コンテキスト（`hora_tile` の決め方、海底・河底・槍槓・嶺上・一発、`tehai` / `fuuros` / ドラ・裏ドラ、`deltas`）を含む `mjai.replay` の変更 | `silver/hora` / `silver/actions` / **`silver/kyoku`** / `silver/games`（`ura_dora_markers` 等） | `hora_tile` は `hora` テーブルだけでなく `kyoku` テーブルの `hora_tile` / `hora_is_ron` / `hora_winners` も `process_game` が `HoraEvent` から作る。ダブロンの裏ドラも `kyoku.ura_dora_markers` に出る |
    | `processor.py`（最終順位の同点処理、ダブロンの `ura_dora_markers`、`KyokuResult` の集計列） | `silver/games` / `silver/kyoku` | `game_to_kyoku_records` は `GameResult.kyoku_results` だけを読む。`hora` は `events` があれば `processor` の結果を使わない |
    | `shanten.py` / `wait_core.py` | `silver/shanten`（`shanten.py`）/ `silver/hora`（`wait_core.py` は `hora_hand` / `wait_tiles` / `wait_type`） | `shanten.py` の `best_ukeire_*` の和了形の扱いを変えた場合、和了形（`shanten_before = -1`）の打牌前手牌で以前は `ValueError` になっていた対局が生成されるようになったため、旧版で作った月は再マテリアライズする |
-   | `observers.py`（`KyokuStats` の `junme` / `riichi_index` / `naki_calls` など） | `silver/actions` / `silver/kawa`（`process_game` でも `KyokuStats` を使うため `silver/games` / `silver/kyoku` の `junme_final` 等にも影響しうる） | `actions` の `junme` / `actor_riichi_index`、`kawa` の鳴き情報など |
+   | `observers.py`（`KyokuStats` の `junme`（親の打牌回数）/ `riichi_index` / `naki_calls` など） | `silver/actions` / `silver/kawa`（`process_game` でも `KyokuStats` を使うため `silver/games` / `silver/kyoku` の `junme_final` 等にも影響しうる） | `actions` の `oya_junme` / `actor_riichi_index`（`actor_junme` は河の長さから計算するので `observers.py` に依存しない）、`kawa` の鳴き情報など |
    | `to_records.py` の `game_to_kawa_records` / `game_to_action_records` / `game_to_shanten_records` | それぞれ `silver/kawa` / `silver/actions` / `silver/shanten` | 1対1で対応 |
    | `mjai.state` / `mjai.replay` 全般（State の計算ミス修正など） | 影響を受ける列を持つアセットすべて（迷ったら全アセット） | 全アセットが `GameReplay` / `GameState` の上に構築されている |
 
+   - **スキーマ変更（列の追加・改名・nullable 化）の後は、旧版で作った Silver を再マテリアライズする**。直近の変更: `actions.junme` → `oya_junme` への改名と `actor_junme` の追加（`actions`）、`outcome_hora_verified` の nullable 化（`hora` / `actions`）、`dora_count` / `aka_count` / `ura_count` / `hora_seq` の追加（`hora`）、`kyoku_seq` の追加（`kyoku` / `hora`）、`month` の追加（`games` / `hora`）。新旧のファイルが混在すると、列の有無・`verified` の意味が月ごとに食い違うため、全アセット・全期間をそろえて作り直す
    - `actions` は daily パーティション、それ以外は monthly パーティション。`yaku/` を直したのに `silver/hora` だけ再作成すると、同じ和了の `hora.outcome_hora_*` と `actions.outcome_hora_*` が食い違うので、必ず両方を同じ期間分作り直す。
 4. 役計算を変えた場合は `pipeline/tests/test_yaku.py` の実ログ回帰テスト（`lake/bronze/landing/tenhou` の先頭300ファイルの単独和了で、`evaluate_hora` の error 0 件・`verify_against_deltas` 不一致 0 件）を再実行する（実データが無い環境では skip される）
 
@@ -295,7 +296,11 @@ def load_mjson_dir(pattern: str) -> pl.DataFrame:
 6. **`ryukyoku` の種類は区別できない**。Bronzeの`ryukyoku`イベントは`type`/`deltas`の2キーのみで流局理由を持たない。`deltas`のパターンや`junme_final`から推定するしかない
 7. **放銃者は `deltas` から特定する**（`loser`カラムは無い）。ロン時は`deltas`最小の座席。ツモ和了では意味を持たないので`hora_is_ron`で絞ること
 8. **`kyotaku`（供託）は局をまたぐ**。流局が続くと積み上がり、次の和了者の`deltas`に回収分が含まれる
-9. **データの偏り**: 天鳳データは鳳凰卓のみ（最高位クラス）。`player_names`は名前の配列でプレイヤーIDが無いため、対局をまたいだ追跡は名前一致に頼るしかない（同名別人・改名のリスク）
+9. **結合キーは `(game_id, kyoku_seq)`**。`kyoku` / `hora` / `actions` / `kawa` / `shanten` はすべて同じ `kyoku_seq`（対局内の局の連番、0始まり）を持つ。`(bakaze, kyoku, honba)` は連荘・流局で同一対局内でも重複しうる。和了は `(game_id, kyoku_seq, hora_seq)` で一意（ダブロンで `hora_seq` が 0, 1）
+10. **`kyoku.hora_tile` / `hora_is_ron` はダブロンでは最初の和了者（`hora_seq = 0`）のみ**。和了者ごとの値は `hora` テーブルを使う（`hora_winners` だけは全員分入る）
+11. **巡目は2種類**。`actions.oya_junme` / `kyoku.junme_final` / `kyoku.riichi_junme` は「親の打牌回数」（親基準、全員共通）。`actions.actor_junme` は「イベントの actor 自身が何回目の打牌か」（自分基準）。リーチ巡目などプレイヤー視点の分析には `actor_junme`（`reach` 行）を使う
+12. **`shanten` の `ukeire_tiles` / `best_ukeire_discards` は赤なし表記**（`0m` ではなく `5m`）。`kawa` / `actions` の牌（赤は `0m` 系）と文字列結合するときは赤五を `5m` に揃えること
+13. **データの偏り**: 天鳳データは鳳凰卓のみ（最高位クラス）。`player_names`は名前の配列でプレイヤーIDが無いため、対局をまたいだ追跡は名前一致に頼るしかない（同名別人・改名のリスク）
 
 ### 典型的な分析パターン
 
@@ -385,7 +390,7 @@ result.write_parquet("lake/cache/my_agg.parquet")
 
 ### 翻数・符・役名の再計算
 
-**Bronze の MJSON には翻数・符・役名が無い**が、`hora` Silver テーブルには `dagster_pipeline.yaku`（[RiichiEnv](https://github.com/smly/RiichiEnv) 連携。旧 `mjai.yaku`）による再計算済みの値が実装済みで入っている。通常の分析では自前で再計算する必要はなく、`hora` テーブルの `outcome_hora_han`/`_fu`/`_yaku`/`_points` を `outcome_hora_verified == True` で絞って使う（一致率は、実データ12,188対局の単独和了108,140件の全件検証で100%。過去の測定では約99.76%だった。詳細は [`yaku-recalculation.md`](./yaku-recalculation.md) §3-C）。
+**Bronze の MJSON には翻数・符・役名が無い**が、`hora` Silver テーブルには `dagster_pipeline.yaku`（[RiichiEnv](https://github.com/smly/RiichiEnv) 連携。旧 `mjai.yaku`）による再計算済みの値が実装済みで入っている。通常の分析では自前で再計算する必要はなく、`hora` テーブルの `outcome_hora_han`/`_fu`/`_yaku`/`_points` を `outcome_hora_verified == True` で絞って使う（`outcome_hora_verified` は三値: `True` 一致 / `False` 不一致 / `null` 未検証＝ダブロン。`filter(== True)` で `null` は除かれる）。ドラ・赤ドラ・裏ドラの**枚数**は役リストからは分からないので、`hora` の `dora_count` / `aka_count` / `ura_count` を使う（一致率は、実データ12,188対局の単独和了108,140件の全件検証で100%。過去の測定では約99.76%だった。詳細は [`yaku-recalculation.md`](./yaku-recalculation.md) §3-C）。
 
 実測一致率・既知の制約・非対応ケースは [`yaku-recalculation.md`](./yaku-recalculation.md)。自分で再計算ロジックを触る場合は `pipeline/dagster_pipeline/yaku/`（API: [`mjai-py/yaku-interface-contract.md`](./mjai-py/yaku-interface-contract.md)。再生プリミティブ `GameReplay` は [`mjai-py/README.md`](../mjai-py/README.md)）を使う。
 

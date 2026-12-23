@@ -274,7 +274,7 @@ def evaluate_hora(hand_136, melds, win_tile_136, dora_136, ura_136, cond) -> Win
 | `outcome_hora_fu`       | `int \| null` | 符数                                     |
 | `outcome_hora_yaku`     | `list[str]`   | 役名（`Yaku.name` の日本語）。失敗時は空 |
 | `outcome_hora_points`   | `int \| null` | 素点（供託・積み棒を含まない）           |
-| `outcome_hora_verified` | `bool`        | **`deltas` と厳密一致したか**（後述）    |
+| `outcome_hora_verified` | `bool \| null` | **`deltas` と厳密一致したか**（後述）。`true` 一致 / `false` 不一致 / `null` 未検証（ダブロン） |
 
 **`outcome_hora_verified` を必ず持たせること。** 0.01% の不一致と 0.07% の評価失敗を分析側で除外できるようにするため。「役データがある」と「役データが正しい」を列で区別できないと、翻数分布の集計が静かに歪む。
 
@@ -283,10 +283,10 @@ def evaluate_hora(hand_136, melds, win_tile_136, dora_136, ura_136, cond) -> Win
 `kyoku` テーブルに `han` / `fu` / `yaku` / `hora_points` を足す方針は取らない。**ダブルロンで2値になる**ため、`kyoku`（1局1行）には収まらない。
 
 - 和了粒度の新テーブル `lake/silver/hora/source=tenhou/year=*/month=*/` を作る（`game_to_hora_records()` の出力 + 役情報）。**実装済み**: Dagsterの `hora` アセット（`pipeline/dagster_pipeline/assets.py`、monthlyパーティション）
-- `kyoku` とは `(game_id, bakaze, kyoku, honba)` で JOIN する
-- 重複排除キーは `(game_id, bakaze, kyoku, honba, actor)`
+- `kyoku` とは `(game_id, kyoku_seq)` で JOIN する（当初は `(game_id, bakaze, kyoku, honba)` だったが、`kyoku_seq` 追加で置き換え）
+- 一意キーは `(game_id, kyoku_seq, hora_seq)`
 
-役カラムが埋まらない場合の縮退設計: 現在は `riichienv` が pipeline の必須依存で、`_yaku_available` のような機能検出フラグは無い。`pipeline/dagster_pipeline/to_records.py` が1和了ごとに `evaluate_hora` を呼び、評価に失敗した場合（`evaluate_hora` は例外を投げず `YakuResult.error` に理由を入れて返す）は、警告ログを出さず、その行の `outcome_hora_han` / `fu` / `points` が `null`、`outcome_hora_yaku` が空リスト `[]`（`null` ではない）、`outcome_hora_verified=False` になって継続する。`to_records.py` には `evaluate_hora` / `verify_against_deltas` が予期せず例外を投げた場合に警告ログを出して継続する防御的な `except` もあるが、両関数とも内部で例外を捕捉するため通常は到達しない。`bronze_to_silver.py` は存在しない（Dagsterの `@asset` に置き換わった）。
+役カラムが埋まらない場合の縮退設計: 現在は `riichienv` が pipeline の必須依存で、`_yaku_available` のような機能検出フラグは無い。`pipeline/dagster_pipeline/to_records.py` が1和了ごとに `evaluate_hora` を呼び、評価に失敗した場合（`evaluate_hora` は例外を投げず `YakuResult.error` に理由を入れて返す）は、警告ログを出さず、その行の `outcome_hora_han` / `fu` / `points` が `null`、`outcome_hora_yaku` が空リスト `[]`（`null` ではない）、`outcome_hora_verified=False`（不一致扱い）になって継続する。ダブロンの行は検算対象外で `outcome_hora_verified=null`。`to_records.py` には `evaluate_hora` / `verify_against_deltas` が予期せず例外を投げた場合に警告ログを出して継続する防御的な `except` もあるが、両関数とも内部で例外を捕捉するため通常は到達しない。`bronze_to_silver.py` は存在しない（Dagsterの `@asset` に置き換わった）。
 
 ---
 

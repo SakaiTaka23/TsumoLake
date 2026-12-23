@@ -87,7 +87,7 @@ def test_double_ron_rows():
         assert r["outcome_hora_yaku"] == ["ドラ", "一気通貫"]
         assert r["outcome_hora_han"] == 3
         assert r["is_double_ron"] is True
-        assert r["outcome_hora_verified"] is False
+        assert r["outcome_hora_verified"] is None
         assert r["outcome_deltas"] == [-11600, 5800, 5800, 0]
         assert r["outcome_hora_winners"] == [1, 2]
         assert r["outcome_delta_actor"] == 5800
@@ -100,7 +100,7 @@ def test_chankan_double_ron_both_get_chankan():
         assert r["outcome_hora_yaku"] == ["槍槓", "ドラ", "一気通貫"]
         assert r["outcome_hora_han"] == 4
         assert r["is_double_ron"] is True
-        assert r["outcome_hora_verified"] is False
+        assert r["outcome_hora_verified"] is None
         assert r["outcome_deltas"] == [0, -16000, 8000, 8000]
         assert r["outcome_delta_actor"] == 8000
         assert r["is_chankan_rinshan"] is True

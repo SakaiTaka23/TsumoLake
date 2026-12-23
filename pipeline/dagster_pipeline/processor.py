@@ -32,6 +32,7 @@ class KyokuResult:
     hora_list: list[HoraInfo]
     is_ryukyoku: bool
     dora_markers: list[Tile]
+    kyoku_seq: int = -1  # GameReplay 上の局の連番（0 始まり。他テーブルの kyoku_seq と同じ）
     junme_final: int = 0
     num_riichi_players: int = 0
     riichi_player_ids: list[PlayerID] = field(default_factory=list)
@@ -130,6 +131,7 @@ def process_game(events: list[Event]) -> GameResult:
                 hora_list=hora_list,
                 is_ryukyoku=is_ryukyoku,
                 dora_markers=ds.get(),
+                kyoku_seq=kyoku.kyoku_seq,
                 junme_final=stats.junme,
                 num_riichi_players=len(ks.riichi_players),
                 riichi_player_ids=[rp.player_id for rp in ks.riichi_players],

@@ -4,8 +4,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from mjai.replay import GameReplay
+from mjai.state.dora_state import calc_actual_dora
 from mjai.state.game_state import GameState
 from mjai.state.tehai_state import sort_hand
+from mjai.types import Ankan, KakanFuuro
 
 from dagster_pipeline import wait_core
 from dagster_pipeline.observers import KyokuStats
@@ -19,11 +21,13 @@ from dagster_pipeline.shanten import (
     to_counts,
     ukeire_counts,
 )
+from dagster_pipeline.yaku.conditions import HoraContext
 from dagster_pipeline.yaku import evaluate_hora, to_hora_context, verify_against_deltas
 
 if TYPE_CHECKING:
     from mjai.replay import HoraEvent
     from mjai.types.events import Event
+    from mjai.types.internal import Fuuro
 
     from dagster_pipeline.processor import GameResult
 
@@ -63,6 +67,7 @@ def game_to_kyoku_records(result: GameResult) -> list[dict[str, Any]]:
 
         records.append(
             {
+                "kyoku_seq": kyoku.kyoku_seq,
                 "bakaze": kyoku.bakaze,
                 "kyoku": kyoku.kyoku,
                 "honba": kyoku.honba,
@@ -100,7 +105,7 @@ def game_to_hora_records(
     records: list[dict[str, Any]] = []
     if events is None:
         for kyoku in result.kyoku_results:
-            for hora in kyoku.hora_list:
+            for hora_seq, hora in enumerate(kyoku.hora_list):
                 records.append(
                     _hora_record(
                         kyoku.bakaze,
@@ -112,6 +117,8 @@ def game_to_hora_records(
                         hora.hora_tile,
                         hora.deltas,
                         hora.ura_dora,
+                        kyoku_seq=kyoku.kyoku_seq,
+                        hora_seq=hora_seq,
                     )
                 )
         return records
@@ -138,6 +145,7 @@ def game_to_hora_records(
                     hora,
                     is_double_ron,
                     kyoku.kyoku_seq,
+                    hora.index,
                 )
             )
     return records
@@ -156,12 +164,17 @@ def _hora_record(
     hora: HoraEvent | None = None,
     is_double_ron: bool = False,
     kyoku_seq: int = -1,
+    hora_seq: int = 0,
 ) -> dict[str, Any]:
     outcome_hora_han: int | None = None
     outcome_hora_fu: int | None = None
     outcome_hora_yaku: list[str] = []
     outcome_hora_points: int | None = None
-    outcome_hora_verified: bool = False
+    # None=未検証（ダブロン・評価未実施）、True=役計算が天鳳の得点と一致、False=不一致
+    outcome_hora_verified: bool | None = None
+    dora_count: int | None = None
+    aka_count: int | None = None
+    ura_count: int | None = None
     hora_hand: list[str] = []
     wait_tiles: list[str] = []
     wait_type: str | None = None
@@ -174,13 +187,14 @@ def _hora_record(
         wait_type = wait_core.classify_wait(tenpai, fuuro_count, hora_tile)
 
         ctx = to_hora_context(hora)
+        dora_count, aka_count, ura_count = count_dora_aka_ura(ctx)
         try:
             yaku_result = evaluate_hora(ctx)
             outcome_hora_han = yaku_result.han
             outcome_hora_fu = yaku_result.fu
             outcome_hora_yaku = list(yaku_result.yaku)
             outcome_hora_points = yaku_result.hora_points
-            if not is_double_ron:
+            if not is_double_ron and yaku_result.error is None:
                 outcome_hora_verified = verify_against_deltas(ctx, yaku_result, deltas[actor])
         except Exception:
             _log.warning(
@@ -191,6 +205,8 @@ def _hora_record(
             )
 
     return {
+        "kyoku_seq": kyoku_seq,
+        "hora_seq": hora_seq,
         "bakaze": bakaze,
         "kyoku": kyoku,
         "honba": honba,
@@ -205,10 +221,41 @@ def _hora_record(
         "outcome_hora_yaku": outcome_hora_yaku,
         "outcome_hora_points": outcome_hora_points,
         "outcome_hora_verified": outcome_hora_verified,
+        "dora_count": dora_count,
+        "aka_count": aka_count,
+        "ura_count": ura_count,
         "hora_hand": hora_hand,
         "wait_tiles": wait_tiles,
         "wait_type": wait_type,
     }
+
+
+def _fuuro_tiles(fuuro: Fuuro) -> list[str]:
+    """副露に含まれる全牌（加槓は元のポンの牌も含む）。"""
+    if isinstance(fuuro, KakanFuuro):
+        return [*fuuro.pon_consumed, fuuro.pon_pai, fuuro.pai]
+    if isinstance(fuuro, Ankan):
+        return list(fuuro.consumed)
+    return [*fuuro.consumed, fuuro.pai]
+
+
+def count_dora_aka_ura(ctx: HoraContext) -> tuple[int, int, int]:
+    """和了形の (ドラ枚数, 赤ドラ枚数, 裏ドラ枚数) を数える。
+
+    手牌（和了牌を含む）と副露の全牌を対象に、``ctx.dora_markers`` の次牌（カンドラを含む。
+    表示牌が複数あれば表示牌ごとに加算）、赤五（``5mr`` 等）、``ctx.ura_markers`` の次牌を数える。
+    赤五が実ドラでもある場合は dora_count と aka_count の両方に入る（役リストの「ドラ」「赤ドラ」の
+    両方に載る扱いと同じ）。立直していなければ ``ura_markers`` が空なので裏ドラは 0。
+    役計算の成否（no_win_shape など）には依存しない。
+    """
+    tiles = [*ctx.tehai, ctx.hora_tile]
+    for f in ctx.fuuros:
+        tiles.extend(_fuuro_tiles(f))
+    plain = [t[:-1] if t.endswith("r") else t for t in tiles]
+    aka = sum(1 for t in tiles if t.endswith("r"))
+    dora = sum(plain.count(calc_actual_dora(m)) for m in ctx.dora_markers)
+    ura = sum(plain.count(calc_actual_dora(m)) for m in ctx.ura_markers)
+    return dora, aka, ura
 
 
 def _is_dora(tile: str, actual_doras: list[str]) -> bool:
@@ -376,6 +423,10 @@ def game_to_action_records(
                 actor_riichi_index = stats.riichi_index[actor]
 
             is_tenchiho_actor: bool | None = ks.is_tenchiho[actor] if actor is not None else None
+            # actor 自身の打牌済み回数（このイベント処理前）+ 1。actor なしのイベントは None
+            actor_junme: int | None = (
+                all_kawa_lengths[actor] + 1 if actor is not None else None
+            )
 
             target: int | None = getattr(event, "target", None)
             pai: str | None = getattr(event, "pai", None)
@@ -392,7 +443,8 @@ def game_to_action_records(
             outcome_hora_fu: int | None = None
             outcome_hora_yaku: list[str] = []
             outcome_hora_points: int | None = None
-            outcome_hora_verified: bool = False
+            # None=未検証（hora 以外の行・ダブロン・評価失敗）、True/False=検証結果
+            outcome_hora_verified: bool | None = None
 
             hora = step.hora
             if hora is not None:
@@ -403,10 +455,11 @@ def game_to_action_records(
                     outcome_hora_fu = yaku_result.fu
                     outcome_hora_yaku = list(yaku_result.yaku)
                     outcome_hora_points = yaku_result.hora_points
-                    # ダブルロン時は局終了時に outcome_hora_verified を False に上書きする
-                    outcome_hora_verified = verify_against_deltas(
-                        ctx, yaku_result, hora.deltas[hora.actor]
-                    )
+                    # ダブルロン時は局終了時に outcome_hora_verified を None に上書きする
+                    if yaku_result.error is None:
+                        outcome_hora_verified = verify_against_deltas(
+                            ctx, yaku_result, hora.deltas[hora.actor]
+                        )
                 except Exception:
                     _log.warning(
                         "evaluate_hora failed at game_id=%s kyoku_seq=%d hora_index=%d",
@@ -424,7 +477,8 @@ def game_to_action_records(
                 "honba": ks.honba,
                 "kyotaku": ks.kyotaku,
                 "oya": ks.oya,
-                "junme": stats.junme,
+                "oya_junme": stats.junme,
+                "actor_junme": actor_junme,
                 "event_seq": event_seq,
                 "action_type": event.type,
                 "actor": actor,
@@ -486,9 +540,9 @@ def game_to_action_records(
             row["outcome_delta_actor"] = outcome_deltas[a] if a is not None else None
             if row["action_type"] == "hora":
                 row["is_double_ron"] = is_double_ron_kyoku
-                # ダブルロン局では delta が分割されるため検証不能: False に確定
+                # ダブルロン局では delta が分割されるため検証不能: None（未検証）に確定
                 if is_double_ron_kyoku:
-                    row["outcome_hora_verified"] = False
+                    row["outcome_hora_verified"] = None
 
         records.extend(kyoku_buf)
 

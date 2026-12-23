@@ -40,7 +40,7 @@ TsumoLake/
 - Bronze（天鳳MJSON）→ Silver（Parquet）の変換を Dagster アセットとして実装
 - モジュール構成（`pipeline/dagster_pipeline/`）:
   - `processor.py`: `process_game()` / `GameResult` / `KyokuResult` / `HoraInfo`（games/kyoku の集計。旧 `mjai.process_game`）
-  - `observers.py`: `KyokuStats`（`junme` / `kan_count` / `naki_calls` / `riichi_index` などの分析用派生値）
+  - `observers.py`: `KyokuStats`（`junme`＝親の打牌回数。Silver では `actions.oya_junme`。actor 自身の巡目は `actions.actor_junme` / `kan_count` / `naki_calls` / `riichi_index` などの分析用派生値）
   - `yaku/`: `evaluate_hora` など和了の役・翻・符の再計算（`riichienv` 連携。旧 `mjai.yaku`）
   - `shanten.py`: シャンテン数・有効牌の計算（`riichienv` 連携。旧 `mjai.shanten`）
   - `wait_core.py`: 待ち形計算
@@ -63,6 +63,7 @@ TsumoLake/
   pipeline/dagster_pipeline（Pydanticバリデーション → タイル表記正規化 → Pandera検証）
         ↓
   Parquet（games / kyoku / hora / actions / kawa / shanten）← Silverレイヤー
+        （局単位の結合キーは `games` 以外の全テーブル共通の `(game_id, kyoku_seq)`（`games` は `game_id`）。和了は `hora_seq` を加えた `(game_id, kyoku_seq, hora_seq)`）
         ↓
   JupyterLab + Polars で分析
 ```

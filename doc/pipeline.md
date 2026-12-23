@@ -55,7 +55,7 @@ TsumoLake/
 │       ├── assets.py                     # games/kyoku/hora/actions/kawa/shanten の @asset 定義
 │       ├── to_records.py                 # mjai.replay 上の hora/dahai/kawa/shanten/actions レコード生成（list[dict]）
 │       ├── processor.py                  # process_game / GameResult / KyokuResult / HoraInfo（games/kyoku の集計。旧 mjai.process_game）
-│       ├── observers.py                  # KyokuStats（junme / kan_count / naki_calls / riichi_index などの分析用派生値）
+│       ├── observers.py                  # KyokuStats（junme=親の打牌回数 / kan_count / naki_calls / riichi_index などの分析用派生値）
 │       ├── yaku/                         # 役・翻・符の再計算（evaluate_hora など。riichienv 連携。旧 mjai.yaku）
 │       ├── shanten.py                    # シャンテン数・有効牌（riichienv 連携。旧 mjai.shanten）
 │       ├── silver_schema.py              # Pandera DataFrameModel 定義

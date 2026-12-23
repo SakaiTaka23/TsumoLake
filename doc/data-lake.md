@@ -243,6 +243,7 @@ def normalize_tile(pai: str | None) -> str | None:
 | `source`       | String       | `tenhou`（現状これのみ）                         |
 | `game_date`    | String       | `YYYYMMDD`。**Date型ではない**                   |
 | `year`         | Int64        | パーティションキーと同値                         |
+| `month`        | Int64        | パーティションキー（1〜12）。`kyoku` / `actions` などと同じ定義 |
 | `player_names` | List[String] | 座席順（0〜3）                                   |
 | `final_scores` | List[Int64]  | 最終点数                                         |
 | `final_ranks`  | List[Int64]  | 最終順位（1〜4）。同点は起家からの席順（`(player_id - kyoku_first) % 4`）で決める |
@@ -258,7 +259,8 @@ def normalize_tile(pai: str | None) -> str | None:
 | ------------------------------------------- | ------------------ | ---------------------------------------------------------- |
 | `game_id` / `source` / `game_date` / `year` |                    | `games` と同じ                                             |
 | `month`                                     | Int64              | パーティションキー（1〜12）                                |
-| `bakaze`                                    | String             | 場風（E/S/W/N）。**重複排除キーの一部**                    |
+| `kyoku_seq`                                 | Int64              | 対局内の局の連番（0始まり、再生順）。`hora` / `actions` / `kawa` / `shanten` と同じ値。**結合キー**（`(game_id, kyoku_seq)` が一意） |
+| `bakaze`                                    | String             | 場風（E/S/W/N）                                            |
 | `kyoku`                                     | Int64              | 局数（1〜4）                                               |
 | `honba`                                     | Int64              |                                                            |
 | `kyotaku`                                   | Int64              | 局開始時の供託本数                                         |
@@ -269,16 +271,18 @@ def normalize_tile(pai: str | None) -> str | None:
 | `is_ryukyoku`                               | Boolean            | 流局で終局したか                                           |
 | `dora_markers`                              | List[String]       | ドラ表示牌（カンドラ含む）                                 |
 | `ura_dora_markers`                          | List[String]       | 裏ドラ表示牌（ダブロンでは重複させず、和了者のうち最長の1リストを採用）|
-| `junme_final`                               | Int64              | 終局時の巡目                                               |
+| `junme_final`                               | Int64              | 終局時の**親の打牌回数**（親基準。`actions.oya_junme` の最終値。鳴きが入ると各自の打牌数より少なくなりうる） |
 | `num_riichi_players`                        | Int64              | 局内リーチ人数（0〜3）                                     |
 | `riichi_player_ids`                         | List[Int64]        | リーチした座席（宣言順）                                   |
-| `riichi_junme`                              | List[Int64]        | 各リーチ宣言時の `junme`（`riichi_player_ids` と並行配列） |
+| `riichi_junme`                              | List[Int64]        | 各リーチ成立（`reach_accepted`）時点の**親の打牌回数**（親基準。`riichi_player_ids` と並行配列）。リーチ者本人の何巡目かは `actions` の `actor_junme` を使う |
 | `num_kans`                                  | Int64              | 局内のカン数                                               |
 | `total_discards`                            | Int64              | 局内の総打牌数                                             |
 | `deltas`                                    | List[Int64]        | 点数変動（4人分）                                          |
-| `hora_tile`                                 | String (nullable)  | 和了牌                                                     |
-| `hora_is_ron`                               | Boolean (nullable) | ロンなら `True`、ツモなら `False`                          |
+| `hora_tile`                                 | String (nullable)  | 和了牌。**ダブロンでは最初の和了者（`hora_seq = 0`）の値のみ**。全員分は `hora` テーブルを使う |
+| `hora_is_ron`                               | Boolean (nullable) | ロンなら `True`、ツモなら `False`。**ダブロンでは最初の和了者のみ** |
 | `hora_winners`                              | List[Int64]        | 和了者の座席（ダブロンで2要素）                            |
+
+**結合キー**: `kyoku` と `hora` / `actions` / `kawa` / `shanten` は `(game_id, kyoku_seq)` で結合する。`(bakaze, kyoku, honba)` は同一対局内でも連荘・流局で重複しうるため結合キーに使わない。
 
 **設計段階で想定していたが実装していないカラム**: `result_type` / `ryukyoku_reason` / `winner` / `loser` / `kyoku_idx` / `riichi_count`。`han` / `fu` / `yaku` / `hora_points` は後述の `hora` テーブルに移動済み。
 
@@ -295,7 +299,7 @@ def normalize_tile(pai: str | None) -> str | None:
 | `winner`       | `hora_winners`（List。ダブロンで2要素）                                             |
 | `loser`        | `deltas` の最小要素の位置（`list.arg_min()`）。`hora_is_ron == True` のときのみ有効 |
 | `riichi_count` | `num_riichi_players`                                                                |
-| `kyoku_idx`    | `(bakaze, kyoku, honba)` でソートすれば順序が決まる                                 |
+| `kyoku_idx`    | `kyoku_seq`（対局内の局の連番、0始まり）                                             |
 
 具体的なクエリ例は [`operations.md`](./operations.md) の「典型的な分析パターン」を参照（全て実データで動作確認済み）。
 
@@ -317,9 +321,10 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | ------------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------- |
 | `game_id` / `source` / `game_date` / `year`      |                         | `games` と同じ                                                                                     |
 | `month`                                          | Int64                   | パーティションキー（1〜12）                                                                        |
-| `kyoku_seq`                                      | Int64                   | 局の連番（0始まり）。重複排除キー補完用                                                            |
+| `kyoku_seq`                                      | Int64                   | 局の連番（0始まり）。`kyoku` / `hora` と同じ値（結合キー）                                         |
 | `bakaze` / `kyoku` / `honba` / `kyotaku` / `oya` |                         | `kyoku` テーブルと同じ                                                                             |
-| `junme`                                          | Int64                   | 巡目                                                                                               |
+| `oya_junme`                                      | Int64                   | イベント処理前の**親の打牌回数**（全員共通の局の進行度。旧 `junme`）。`kyoku.junme_final` / `riichi_junme` と同じ親基準 |
+| `actor_junme`                                    | Int64 (nullable)        | イベントの `actor` **自身の**打牌済み回数（このイベント処理前、鳴かれた牌も数える）+ 1。`dahai` 行なら自分の何打目か、`tsumo` / 鳴き / `reach` 行なら「直後に行う自分の打牌が何打目か」。`actor` が `null` のイベント（`ryukyoku` など）は `null` |
 | `event_seq`                                      | Int64                   | 局内イベント通し番号（全イベントをカウント）                                                       |
 | `action_type`                                    | String                  | `tsumo`/`dahai`/`chi`/`pon`/`daiminkan`/`ankan`/`kakan`/`reach`/`reach_accepted`/`hora`/`ryukyoku` |
 | `actor`                                          | Int64 (nullable)        |                                                                                                    |
@@ -352,7 +357,7 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 | `outcome_hora_fu`                                | Int64 (nullable)        |                                                                                                    |
 | `outcome_hora_yaku`                              | List[String]            | 同上。評価失敗・非 hora 行は `[]`                                                                  |
 | `outcome_hora_points`                            | Int64 (nullable)        |                                                                                                    |
-| `outcome_hora_verified`                          | Boolean                 |                                                                                                    |
+| `outcome_hora_verified`                          | Boolean (nullable)      | `hora` テーブルと同じ三値（`True` 一致 / `False` 不一致 / `null` 未検証）。**`action_type != hora` の行とダブロンの `hora` 行は `null`**                                 |
 
 ### `kawa/` テーブル — 河牌粒度
 
@@ -382,12 +387,12 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 
 **ロンは `was_called` / `called_by` / `call_type` に含めない。** 観測側の `KyokuStats.naki_calls`（`dagster_pipeline.observers`）は旧 `KawaState.get_naki_calls()` 相当の鳴き情報で、ロンも `"ron"` として含みうるが、ダブロン（1枚に和了者2人）や槍槓（ロン牌が河ではなく加槓牌）を1行の値で正しく表せないため、`game_to_kawa_records` で鳴き（chi/pon/daiminkan）だけに絞っている。
 
-ロンされた牌は `hora` と `(game_id, bakaze, kyoku, honba)` で JOIN し、「`target`（放銃者）のその局最後の打牌」として特定する。槍槓の場合だけはロン牌が河にないので、最後の打牌の `tile` と `hora_tile` が一致しない行を除外する。
+ロンされた牌は `hora` と `(game_id, kyoku_seq)` で JOIN し、「`target`（放銃者）のその局最後の打牌」として特定する。槍槓の場合だけはロン牌が河にないので、最後の打牌の `tile` と `hora_tile` が一致しない行を除外する。
 
 ```python
 kawa = pl.scan_parquet("lake/silver/kawa/**/*.parquet", hive_partitioning=True)
 hora = pl.scan_parquet("lake/silver/hora/**/*.parquet", hive_partitioning=True)
-key = ["game_id", "bakaze", "kyoku", "honba"]
+key = ["game_id", "kyoku_seq"]
 
 last_discard = (
     kawa.sort("discard_seq")
@@ -460,15 +465,18 @@ not_best = sh.filter(
 
 パス: `lake/silver/hora/source=tenhou/year=YYYY/month=MM/YYYY-MM-01.parquet`（monthly）
 
-重複排除キー: `(game_id, bakaze, kyoku, honba, actor)`
+一意キー（`HoraSchema.Config.unique`）: `(game_id, kyoku_seq, hora_seq)`
 
-`kyoku` テーブルは1局1行でダブルロンを表現できないため、和了情報は別テーブルとして切り出している。`kyoku` とは `(game_id, bakaze, kyoku, honba)` で JOIN する。
+`kyoku` テーブルは1局1行でダブルロンを表現できないため、和了情報は別テーブルとして切り出している。`kyoku` とは `(game_id, kyoku_seq)` で JOIN する（`kawa` / `actions` / `shanten` も同じ `kyoku_seq`）。`kyoku.hora_tile` / `hora_is_ron` はダブロンでは最初の和了者のみなので、和了ごとの値は必ずこのテーブルを使う。
 
-`pipeline/dagster_pipeline/to_records.py` の `game_to_hora_records(result, events)` で生成されるレコードに `game_id` / `source` / `game_date` / `year` を付与して書き出す。
+`pipeline/dagster_pipeline/to_records.py` の `game_to_hora_records(result, events)` で生成されるレコードに `game_id` / `source` / `game_date` / `year` / `month` を付与して書き出す。
 
 | カラム                                      | 型                | 説明                                                                |
 | ------------------------------------------- | ----------------- | ------------------------------------------------------------------- |
 | `game_id` / `source` / `game_date` / `year` |                   | `games` と同じ                                                      |
+| `month`                                     | Int64             | パーティションキー（1〜12）                                         |
+| `kyoku_seq`                                 | Int64             | 対局内の局の連番（0始まり）。`kyoku` / `actions` と同じ値          |
+| `hora_seq`                                  | Int64             | 同一局内の和了順（0始まり。ダブロンで 0, 1。`actions` の `hora` 行の出現順と一致） |
 | `bakaze`                                    | String            | 場風（E/S/W/N）                                                     |
 | `kyoku`                                     | Int64             | 局数（1〜4）                                                        |
 | `honba`                                     | Int64             |                                                                     |
@@ -482,13 +490,18 @@ not_best = sh.filter(
 | `outcome_hora_fu`                           | Int64 (nullable)  | 符数。評価失敗（`YakuResult.error`）時は `null`                     |
 | `outcome_hora_yaku`                         | List[String]      | 役名リスト（日本語）。評価失敗時は `null` ではなく空リスト `[]`    |
 | `outcome_hora_points`                       | Int64 (nullable)  | 素点（供託・積み棒を含まない）。評価失敗時は `null`                 |
-| `outcome_hora_verified`                     | Boolean           | `deltas` と厳密一致したか。`False` の行は翻数が不正確な可能性がある |
+| `outcome_hora_verified`                     | Boolean (nullable) | 三値。`True`=再計算した点数が `deltas` と厳密一致、`False`=不一致（翻数が不正確な可能性）、`null`=**未検証**（ダブロンは `deltas` が分割され検算できないため。評価失敗も含む） |
+| `dora_count`                                | Int64 (nullable)  | ドラ枚数（手牌＋副露の全牌のうち、`dora_markers` の次牌と一致する枚数。カンドラ含む。表示牌が複数あれば表示牌ごとに加算）。役リストの「ドラ」は枚数を持たないのでこの列を使う |
+| `aka_count`                                 | Int64 (nullable)  | 赤五（`0m`/`0p`/`0s`）の枚数。役満の和了でも実牌を数える（役リストには付かない）                |
+| `ura_count`                                 | Int64 (nullable)  | 裏ドラ枚数（`ura_dora` 表示牌の次牌と一致する枚数）。リーチしていなければ 0 |
 
-**`outcome_hora_verified` の使い方**: 翻数分布の集計では `filter(outcome_hora_verified == True)` してから使う。現在の実装では、実データの単独和了 108,140 件が全件 `outcome_hora_verified = True`（[`yaku-recalculation.md`](./yaku-recalculation.md) §3-C）。ダブロンの和了は検算できないため常に `False`。なお以前の実装・サンプルでの一致率 99.76% / 99.99% は過去の測定であり、現在の値ではない（§3-A・§3-B と、当時の残留不一致の原因は同ドキュメントの §3-B・§6）。
+`dora_count` / `aka_count` / `ura_count` は役計算（`evaluate_hora`）の成否に依存せず、和了時の牌から直接数える（`no_win_shape` の行でも値がある）。赤五がドラでもある場合は `dora_count` と `aka_count` の両方に入る。`null` になるのは手牌情報なしで生成した場合（`game_to_hora_records(result)` を `events=None` で呼んだとき）だけで、通常の Silver では `null` にならない。
+
+**`outcome_hora_verified` は三値**: `True`=一致、`False`=不一致、`null`=未検証。ダブロンの和了（1,452 行）は検算できないので `null`（以前は `False` で、不一致と区別できなかった）。翻数分布の集計では `filter(outcome_hora_verified == True)` して使う（`null` と `False` は除外される）。不一致だけを見たい場合は `filter(outcome_hora_verified == False)`、ダブロンを含めたい場合は `filter(outcome_hora_verified.is_null() | outcome_hora_verified)`。現在の実装では、実データの単独和了 108,140 件が全件 `outcome_hora_verified = True`（[`yaku-recalculation.md`](./yaku-recalculation.md) §3-C）。ダブロンの和了は検算できないため常に `null`。なお以前の実装・サンプルでの一致率 99.76% / 99.99% は過去の測定であり、現在の値ではない（§3-A・§3-B と、当時の残留不一致の原因は同ドキュメントの §3-B・§6）。
 
 `outcome_hora_points` は和了者が受け取る合計の素点（積み棒・供託を含まない）で、`calculate_score(min(han, 13), fu, is_oya, is_tsumo, 0).total`（`_score_han`）で計算する。点数計算に使う翻数だけを 13 で頭打ちにする（天鳳は倍役満なし）ので、14 翻以上の数え役満でも `outcome_hora_han` には実際の翻数が残り、点数は役満の点数になる。
 
-**評価失敗時の挙動**: `evaluate_hora` は例外を投げず、失敗を `YakuResult.error`（`no_win_shape`、牌が5枚目になる `ValueError` など）に入れて返す。この場合 `to_records.py` は例外として扱わないため警告ログは出ず、`outcome_hora_han` / `outcome_hora_fu` / `outcome_hora_points` は `null`、`outcome_hora_yaku` は空リスト `[]`（`null` ではない）、`outcome_hora_verified` は `False` になる。それ以外のカラム（`hora_hand` / `wait_*` など）は正常に出力される。`to_records.py` には `evaluate_hora` / `verify_against_deltas` が予期せず例外を投げた場合に警告ログ（`evaluate_hora failed at ...`）を出して継続する防御的な経路もあるが、両関数とも内部で例外を捕捉するため通常は到達しない。`riichienv` は pipeline の必須依存。
+**評価失敗時の挙動**: `evaluate_hora` は例外を投げず、失敗を `YakuResult.error`（`no_win_shape`、牌が5枚目になる `ValueError` など）に入れて返す。この場合 `to_records.py` は例外として扱わないため警告ログは出ず、`outcome_hora_han` / `outcome_hora_fu` / `outcome_hora_points` は `null`、`outcome_hora_yaku` は空リスト `[]`（`null` ではない）、`outcome_hora_verified` は `null`（未検証。不一致の `False` とは区別する）になる。それ以外のカラム（`hora_hand` / `wait_*` など）は正常に出力される。`to_records.py` には `evaluate_hora` / `verify_against_deltas` が予期せず例外を投げた場合に警告ログ（`evaluate_hora failed at ...`）を出して継続する防御的な経路もあるが、両関数とも内部で例外を捕捉するため通常は到達しない。`riichienv` は pipeline の必須依存。
 
 ---
 
@@ -581,13 +594,13 @@ df.write_parquet(
 | テーブル  | 想定される重複排除キー                   | 理由                                                   |
 | --------- | ---------------------------------------- | ------------------------------------------------------ |
 | `games`   | `game_id`                                | 1対局 = 1行                                            |
-| `kyoku`   | `(game_id, bakaze, kyoku, honba)`        | 1対局に複数局あるため `game_id` だけでは一意にならない |
-| `hora`    | `(game_id, bakaze, kyoku, honba, actor)` | ダブロン時も actor が異なるので衝突しない              |
+| `kyoku`   | `(game_id, kyoku_seq)`                   | 1対局に複数局あるため `game_id` だけでは一意にならない（Pandera で強制済み） |
+| `hora`    | `(game_id, kyoku_seq, hora_seq)`         | ダブロンは hora_seq が 0,1（Pandera で強制済み）       |
 | `actions` | `(game_id, kyoku_seq, event_seq)`        | 局内イベント通し番号で一意（Pandera で強制済み）       |
 | `kawa`    | `(game_id, kyoku_seq, player_id, discard_seq)` | プレイヤーごとの打牌連番で一意（Pandera で強制済み） |
 | `shanten` | `(game_id, kyoku_seq, player_id, discard_seq)` | `kawa` と同じ（Pandera で強制済み） |
 
-**`kyoku` で `bakaze` を省いてはならない。** `(game_id, kyoku, honba)` だと東1局・南1局・西1局が同じキーになって衝突する（旧パイプラインの実データ検証で129,179行が89,321行まで潰れ、約4万行が消失することを確認済み）。
+**`(bakaze, kyoku, honba)` で局を特定する場合は `bakaze` を省いてはならない。** `(game_id, kyoku, honba)` だと東1局・南1局・西1局が同じキーになって衝突する（旧パイプラインの実データ検証で129,179行が89,321行まで潰れ、約4万行が消失することを確認済み）。
 
 ---
 

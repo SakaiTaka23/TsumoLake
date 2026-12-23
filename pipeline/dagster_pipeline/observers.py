@@ -31,7 +31,8 @@ class KyokuStats:
     """
 
     def __init__(self) -> None:
-        # 親の打牌回数（一般の「巡目」とは異なる。鳴きが入ると実態より少ない）
+        # 親の打牌回数（全員共通の局の進行度。一般の「自分の何巡目か」とは異なり、
+        # 鳴きが入ると各自の打牌数より少なくなりうる。actor 本人の巡目は actions.actor_junme）
         self.junme = 0
         self.kan_count = 0  # ankan / daiminkan / kakan の回数
         # reach_accepted ごとの、その時点の junme（``KyokuState.riichi_players`` と同じ順）

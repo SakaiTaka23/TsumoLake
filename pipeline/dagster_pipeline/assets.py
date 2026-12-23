@@ -211,13 +211,14 @@ def games(context: AssetExecutionContext) -> pl.DataFrame:
     rows = []
     for day in range(1, last_day + 1):
         date_str = f"{year_str}{month_str}{day:02d}"
-        for game_id, game_date, year, _month, result, _ in _load_bronze_files(date_str, context):
+        for game_id, game_date, year, month, result, _ in _load_bronze_files(date_str, context):
             rows.append(
                 {
                     "game_id": game_id,
                     "source": "tenhou",
                     "game_date": game_date,
                     "year": year,
+                    "month": month,
                     "player_names": list(result.names),
                     "final_scores": list(result.final_scores),
                     "final_ranks": list(result.final_rank),
@@ -277,7 +278,7 @@ def hora(context: AssetExecutionContext) -> pl.DataFrame:
     rows = []
     for day in range(1, last_day + 1):
         date_str = f"{year_str}{month_str}{day:02d}"
-        for game_id, game_date, year, _month, result, events in _load_bronze_files(
+        for game_id, game_date, year, month, result, events in _load_bronze_files(
             date_str, context
         ):
             recs = game_to_hora_records(result, events)
@@ -286,6 +287,7 @@ def hora(context: AssetExecutionContext) -> pl.DataFrame:
                 rec["source"] = "tenhou"
                 rec["game_date"] = game_date
                 rec["year"] = year
+                rec["month"] = month
             rows.extend(recs)
     if not rows:
         return pl.DataFrame()

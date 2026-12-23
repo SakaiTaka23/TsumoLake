@@ -9,6 +9,7 @@ class GamesSchema(pa.DataFrameModel):
     source: str = pa.Field(nullable=False)
     game_date: str = pa.Field(nullable=False)  # YYYYMMDD
     year: int = pa.Field(nullable=False)
+    month: int = pa.Field(ge=1, le=12, nullable=False)
     player_names: pl.List(pl.String) = pa.Field(nullable=False)
     final_scores: pl.List(pl.Int64) = pa.Field(nullable=False)
     final_ranks: pl.List(pl.Int64) = pa.Field(nullable=False)
@@ -26,6 +27,7 @@ class KyokuSchema(pa.DataFrameModel):
     game_date: str = pa.Field(nullable=False)
     year: int = pa.Field(nullable=False)
     month: int = pa.Field(ge=1, le=12, nullable=False)
+    kyoku_seq: int = pa.Field(ge=0, nullable=False)
     bakaze: str = pa.Field(nullable=False)
     kyoku: int = pa.Field(ge=1, nullable=False)
     honba: int = pa.Field(ge=0, nullable=False)
@@ -50,6 +52,7 @@ class KyokuSchema(pa.DataFrameModel):
 
     class Config:
         coerce = True
+        unique = ["game_id", "kyoku_seq"]
 
 
 class HoraSchema(pa.DataFrameModel):
@@ -57,6 +60,9 @@ class HoraSchema(pa.DataFrameModel):
     source: str = pa.Field(nullable=False)
     game_date: str = pa.Field(nullable=False)
     year: int = pa.Field(nullable=False)
+    month: int = pa.Field(ge=1, le=12, nullable=False)
+    kyoku_seq: int = pa.Field(ge=0, nullable=False)
+    hora_seq: int = pa.Field(ge=0, nullable=False)
     bakaze: str = pa.Field(nullable=False)
     kyoku: int = pa.Field(ge=1, nullable=False)
     honba: int = pa.Field(ge=0, nullable=False)
@@ -73,10 +79,15 @@ class HoraSchema(pa.DataFrameModel):
     outcome_hora_fu: int = pa.Field(nullable=True)
     outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=False)
     outcome_hora_points: int = pa.Field(nullable=True)
-    outcome_hora_verified: bool = pa.Field(nullable=False)
+    # True=役計算が天鳳の得点と一致 / False=不一致 / null=未検証（ダブロン等）
+    outcome_hora_verified: bool = pa.Field(nullable=True)
+    dora_count: int = pa.Field(ge=0, nullable=True)  # null は手牌情報なしで数えられない場合のみ
+    aka_count: int = pa.Field(ge=0, nullable=True)
+    ura_count: int = pa.Field(ge=0, nullable=True)
 
     class Config:
         coerce = True
+        unique = ["game_id", "kyoku_seq", "hora_seq"]
 
 
 class ActionSchema(pa.DataFrameModel):
@@ -92,7 +103,8 @@ class ActionSchema(pa.DataFrameModel):
     honba: int = pa.Field(ge=0, nullable=False)
     kyotaku: int = pa.Field(ge=0, nullable=False)
     oya: int = pa.Field(ge=0, le=3, nullable=False)
-    junme: int = pa.Field(ge=0, nullable=False)
+    oya_junme: int = pa.Field(ge=0, nullable=False)
+    actor_junme: int = pa.Field(ge=1, nullable=True)
     action_type: str = pa.Field(nullable=False)
     actor: int = pa.Field(ge=0, le=3, nullable=True)
     target: int = pa.Field(ge=0, le=3, nullable=True)
@@ -124,7 +136,7 @@ class ActionSchema(pa.DataFrameModel):
     outcome_hora_fu: int = pa.Field(nullable=True)
     outcome_hora_yaku: pl.List(pl.String) = pa.Field(nullable=False)
     outcome_hora_points: int = pa.Field(nullable=True)
-    outcome_hora_verified: bool = pa.Field(nullable=False)
+    outcome_hora_verified: bool = pa.Field(nullable=True)
 
     class Config:
         coerce = True

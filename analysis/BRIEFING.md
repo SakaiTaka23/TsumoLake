@@ -39,9 +39,11 @@
 
 ### 順目（junme）の定義
 
-`mjai-py` の `KyokuState` は **親の打牌ごとに +1**（`kyoku_state.py`:
+（旧記述）`mjai-py` の `KyokuState` は **親の打牌ごとに +1**（`kyoku_state.py`:
 `event.type == "dahai" and event.actor == self.oya` で `junme += 1`）。
 この定義を踏襲するか独自に取るかは設計判断。
+
+現在の Silver では両方を持つ: 親基準は `actions.oya_junme`（`kyoku.junme_final` / `riichi_junme` も親基準）、自分基準（そのプレイヤー自身が何回目の打牌か）は `actions.actor_junme`（`dahai` 行なら自分の何打目か）。プレイヤー視点の巡目分析には `actor_junme` を使う。
 
 ### 既に実装・テスト済みのもの
 

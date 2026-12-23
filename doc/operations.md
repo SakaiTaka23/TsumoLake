@@ -60,7 +60,7 @@ uv run --group analysis python -c "import jupyterlab, matplotlib; print('analysi
 
 ### 新しいBronzeデータを取り込むとき
 
-1. `tenhou-scraper`（外部の`tenhou-to-mjai`リポジトリのCLI、本リポジトリには含まれない）で取得した `.mjson` を `lake/bronze/landing/tenhou/{year}/` に配置する（`TSUMOLAKE_BRONZE_ROOT` で変更可。詳細は [`pipeline.md`](./pipeline.md)）
+1. `tenhou-scraper`（外部の`tenhou-to-mjai`リポジトリのCLI、本リポジトリには含まれない）で取得した `.mjson` を `lake/bronze/landing/tenhou/{year}/` に配置する（`TSUMOLAKE_BRONZE_ROOT` で変更可。詳細は [`pipeline.md`](./pipeline.md)）。配置は `tenhou/<year>/`。`tenhou/` 直下に平置きする場合は `TSUMOLAKE_BRONZE_ROOT=<そのディレクトリ>` を指定する（ディレクトリが無いと0件のまま成功する。警告ログは出る）
 2. Dagster UIまたはCLIで対象パーティションをマテリアライズする（下記「パイプラインを動かすとき」）
 3. `lake/quarantine/` にファイルが増えていないか確認する。増えていたら中身（`.bad-json.jsonl`/`.parse-error.jsonl`）を見て原因を確認する
 
@@ -124,7 +124,7 @@ uv run dagster asset materialize -m dagster_pipeline --select silver/shanten --p
 
    | 変更した箇所 | 再マテリアライズするアセット | 根拠（影響する列） |
    |---|---|---|
-   | `yaku/`（役・翻・符・点数、`_score_han`、`verify_against_deltas`） | `silver/hora` **と `silver/actions`** | `game_to_hora_records` / `game_to_action_records` がどちらも `evaluate_hora` を呼ぶ。`hora` の `outcome_hora_*`（han / fu / yaku / points / verified）と、`actions` の `action_type = hora` の行の `outcome_hora_*` |
+   | `yaku/`（役・翻・符・点数、`_score_han`、`verify_against_deltas`） | `silver/hora` **と `silver/actions`** | `game_to_hora_records` / `game_to_action_records` がどちらも `evaluate_hora` を呼ぶ。`hora` の `outcome_hora_*`（han / fu / yaku / points / verified。9 のドラ表示牌の補正削除で `outcome_hora_yaku` に「ドラ」が載るようになった変更も含む）と、`actions` の `action_type = hora` の行の `outcome_hora_*` |
    | `HoraEvent` の和了コンテキスト（`hora_tile` の決め方、海底・河底・槍槓・嶺上・一発、`tehai` / `fuuros` / ドラ・裏ドラ、`deltas`）を含む `mjai.replay` の変更 | `silver/hora` / `silver/actions` / **`silver/kyoku`** / `silver/games`（`ura_dora_markers` 等） | `hora_tile` は `hora` テーブルだけでなく `kyoku` テーブルの `hora_tile` / `hora_is_ron` / `hora_winners` も `process_game` が `HoraEvent` から作る。ダブロンの裏ドラも `kyoku.ura_dora_markers` に出る |
    | `processor.py`（最終順位の同点処理、ダブロンの `ura_dora_markers`、`KyokuResult` の集計列） | `silver/games` / `silver/kyoku` | `game_to_kyoku_records` は `GameResult.kyoku_results` だけを読む。`hora` は `events` があれば `processor` の結果を使わない |
    | `shanten.py` / `wait_core.py` | `silver/shanten`（`shanten.py`）/ `silver/hora`（`wait_core.py` は `hora_hand` / `wait_tiles` / `wait_type`） | `shanten.py` の `best_ukeire_*` の和了形の扱いを変えた場合、和了形（`shanten_before = -1`）の打牌前手牌で以前は `ValueError` になっていた対局が生成されるようになったため、旧版で作った月は再マテリアライズする |

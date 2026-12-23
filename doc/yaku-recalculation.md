@@ -123,7 +123,7 @@ MJSON に含まれていない `han` / `fu` / `yaku` / `hora_points` を、イ�
 
 | 要因                                                              | 件数（推定）   | 対処                                  |
 | ----------------------------------------------------------------- | -------------- | ------------------------------------- |
-| 9X indicator の suit-cycling 未対応（riichienv が `9s→E` と計算） | 数件           | `_split_nine_indicators()` で補正済み |
+| 9X indicator の suit-cycling 未対応（riichienv が `9s→E` と計算） | 数件           | 補正は riichienv 0.4.12 以降不要のため削除済み（`outcome_hora_yaku` に「ドラ」が載る） |
 | 天鳳ローカルルール差異（MetadataInjector でも再現しない不一致）   | ~64 件中の大半 | 原理的に対応不能（§6-c 参照）         |
 
 **採用判断**（当時の判断）: 副露あり 99.90%・全体 99.76% は実用上問題なく、**`riichienv` を役計算エンジンとして採用可能**。残留 0.24% は `outcome_hora_verified=False` で分析側から除外できる。
@@ -235,8 +235,8 @@ class FixedInjector(_Base):
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `haitei`（海底摸月）            | `MetadataInjector` に `self.is_haitei` はあるが**代入されず `Conditions()` にも渡されない**（デッドコード）          | `KawaState.is_haitei_hotei` かつツモ和了。**嶺上牌のツモは山を消費しない**ので、カン直後のツモを除外して数える必要がある               |
 | `houtei`（河底撈魚）            | 同上                                                                                                                 | `KawaState.is_haitei_hotei` かつロン和了                                                                                               |
-| `rinshan`（嶺上開花）           | `self.is_rinshan` は代入されるが `rinshan=self.is_rinshan if is_tsumo else False` の経路で実際には発火していなかった | `KyokuState.is_chankan_rinshan` かつツモ和了                                                                                           |
-| `ippatsu`（一発）               | **上流は正しい**（`ippatsu_eligible`）。修正不要                                                                     | `KyokuState.riichi_players[].is_ipatsu` — 既に実装済み                                                                                  |
+| `rinshan`（嶺上開花）           | `self.is_rinshan` は代入されるが `rinshan=self.is_rinshan if is_tsumo else False` の経路で実際には発火していなかった | `KyokuState.after_kan` かつツモ和了                                                                                           |
+| `ippatsu`（一発）               | **上流は正しい**（`ippatsu_eligible`）。修正不要                                                                     | `KyokuState.riichi_players[].is_ippatsu` — 既に実装済み                                                                                  |
 | `double_riichi`（ダブルリーチ） | **和了時点**の `is_first_round_of_kyoku` から計算しているため、和了自体が第1巡でないと発火しない = ほぼ機能しない    | `KyokuState.riichi_players[].is_double_riichi` — **既に正しく実装済み**（`_is_double_riichi` を `reach_accepted` の時点で確定させている） |
 | `chankan`（槍槓）               | `self.is_chankan` を渡してはいるが、そもそも和了牌の特定に失敗する（→ §5）                                           | その和了が加槓に対するロンか（`HoraEvent` が直近の `dahai` / `kakan` を `ron_source` として保持し、それが `kakan` なら槍槓。ダブロンの2人目でも付く）                                                                                             |
 | `player_wind` / `round_wind`    | —                                                                                                                    | `KyokuState.wind(pid)` / `bakaze`                                                                                                      |
@@ -426,7 +426,7 @@ elif ev["type"] == "reach_accepted":
 | 2   | `mjai/yaku/tiles136.py`（現 `dagster_pipeline/yaku/tiles136.py`）（`TilePool` + 表記変換）                                 | ✅ 完了                        |
 | 3   | `KyokuState._last_pai` を `kakan` でも更新（槍槓の和了牌）                       | ✅ 完了                        |
 | 4   | `mjai/yaku/conditions.py`（現 `dagster_pipeline/yaku/conditions.py`）（海底/河底の嶺上補正・槍槓判定。他は既存フラグを流用） | ✅ 完了                        |
-| 5   | `mjai/yaku/evaluate.py`（現 `dagster_pipeline/yaku/evaluate.py`）（`HandEvaluator` 呼び出し + 役満丸め + 裏ドラゲート）    | ✅ 完了（9X cycling 補正含む） |
+| 5   | `mjai/yaku/evaluate.py`（現 `dagster_pipeline/yaku/evaluate.py`）（`HandEvaluator` 呼び出し + 役満丸め + 裏ドラゲート）    | ✅ 完了（9X cycling 補正は riichienv 0.4.12 以降不要のため削除） |
 | 6   | `test_yaku.py`（現 `pipeline/tests/test_yaku.py`。当初は実ログ3,000件で一致率 ≥99.7%、現在は先頭300件で100%） | ✅ 完了・PASS                  |
 | 7   | `to_records.py` に `outcome_hora_*` を追加（`outcome_hora_verified` を忘れない） | ✅ 完了                        |
 | 8   | `hora` テーブルをSilverに追加                                                    | ✅ 完了（Dagsterの `hora` アセット、`pipeline/dagster_pipeline/assets.py`） |

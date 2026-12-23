@@ -305,7 +305,7 @@ def normalize_tile(pai: str | None) -> str | None:
 
 重複排除キー（`ActionSchema.Config.unique`）: `(game_id, kyoku_seq, event_seq)`
 
-`game_to_action_records(result, events)` で生成されるレコードに `game_id` / `source` / `game_date` / `year` / `month` を付与して書き出す。`pipeline/dagster_pipeline/to_records.py` に実装済みで、`silver_schema.py` の `ActionSchema` 経由で `actions` Dagster アセットとして書き出される。
+`game_to_action_records(events, game_id="")` で生成されるレコードに `game_id` / `source` / `game_date` / `year` / `month` を付与して書き出す。`pipeline/dagster_pipeline/to_records.py` に実装済みで、`silver_schema.py` の `ActionSchema` 経由で `actions` Dagster アセットとして書き出される。
 
 BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができない」問題（`kyoku` テーブルにリーチ宣言順目・手牌・放銃者が存在しない）をこの1テーブルで全て解消できる。`action_type == "reach"` 行の `actor_tehai` から待ちを確定し、後続の `hora` 行と JOIN して順目×放銃確率を算出できる。
 
@@ -360,7 +360,7 @@ BRIEFING.md が指摘する「Silver層でリーチ後放銃分析ができな�
 
 重複排除キー（`KawaSchema.Config.unique`）: `(game_id, kyoku_seq, player_id, discard_seq)`
 
-`pipeline/dagster_pipeline/to_records.py` の `game_to_kawa_records(result, events, game_id)` で生成されるレコードに `source` / `game_date` / `year` / `month` を付与し、`silver_schema.py` の `KawaSchema` で検証して `kawa` Dagster アセットとして書き出す。1行 = 打牌1枚。
+`pipeline/dagster_pipeline/to_records.py` の `game_to_kawa_records(events, game_id="")` で生成されるレコードに `source` / `game_date` / `year` / `month` を付与し、`silver_schema.py` の `KawaSchema` で検証して `kawa` Dagster アセットとして書き出す。1行 = 打牌1枚。
 
 `actions` テーブルの dahai 行と内容が一部重複するが、「牌ごとの鳴かれ率・現物・スジ」のみを分析したいクエリには `kawa` 単体が約10倍軽い（手牌などの重いカラムを持たない）。
 
@@ -408,7 +408,7 @@ ron_discards = (
 
 重複排除キー（`ShantenSchema.Config.unique`）: `(game_id, kyoku_seq, player_id, discard_seq)`。`kawa` と同じキー・同じ `event_seq` 採番なので、`kawa` と 1 対 1 で JOIN できる。
 
-`pipeline/dagster_pipeline/to_records.py` の `game_to_shanten_records(result, events, game_id)` で生成し、`ShantenSchema` で検証して `shanten` Dagster アセットとして書き出す。シャンテン数・有効牌の計算は `pipeline/dagster_pipeline/shanten.py`（`dagster_pipeline.shanten`。`riichienv.calculate_shanten` のラッパー。旧 `mjai.shanten`）が担う。1行 = 打牌1枚。
+`pipeline/dagster_pipeline/to_records.py` の `game_to_shanten_records(events, game_id="")` で生成し、`ShantenSchema` で検証して `shanten` Dagster アセットとして書き出す。シャンテン数・有効牌の計算は `pipeline/dagster_pipeline/shanten.py`（`dagster_pipeline.shanten`。`riichienv.calculate_shanten` のラッパー。旧 `mjai.shanten`）が担う。1行 = 打牌1枚。
 
 | カラム                                      | 型                      | 説明                                                                                         |
 | ------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |

@@ -78,6 +78,7 @@ just fmt      # フォーマット自動修正
 
 ## 設計上の注意点
 
+- 型の重複を解消し、`mjai.Wind` / `mjai.Dragon` は `type` 文（`TypeAliasType`）で定義している。`typing.get_args` で値を取るときは `.__value__` 経由にする（例: `get_args(Wind.__value__)`）
 - `ScoreState` はリーチ棒（`reach_accepted` -1000）のみを局中に即時反映する。和了・流局の点数変動は `hora.deltas` / `ryukyoku.deltas` として届く（局ごとの加算は pipeline の集計側で行う）
 - `start_kyoku` イベントなしに `end_kyoku` が来た場合は `ValueError` を送出する
 - ダブロン時の `hora.deltas` は各和了の独立した移動量（累積値ではない）

@@ -38,12 +38,12 @@
 | `is_tsumo` | `bool` | `actor == target` |
 | `hora_tile` | `str` | ツモ: 和了者のツモ牌。ロン: 直近の `dahai.pai`（`HoraEvent` が保持する `ron_source`。槍槓は `kakan.pai`） |
 | `tehai` | `list[str]` | 和了牌を含まない手牌（MJAI表記） |
-| `fuuros` | `list[Any]` | 副露ブロックのリスト |
+| `fuuros` | `list[Fuuro]` | 副露ブロックのリスト。`Fuuro` は `Chi \| Pon \| Daiminkan \| Ankan \| Kakan \| KakanFuuro` のモデル（`mjai.types`）。dict は受け付けない。素の `Kakan` は元のポンが見つからなかった加槓 |
 | `dora_markers` / `ura_markers` | `list[str]` | `ura_markers` は `is_riichi` が False の和了者には空リスト（ダブルロンで非リーチ側に裏ドラが乗る不具合を防ぐ） |
 | `is_riichi` / `is_ippatsu` / `is_double_riichi` | `bool` | `KyokuState.riichi_players[]` から取得 |
 | `is_haitei` | `bool` | ツモ和了 かつ 山が尽きている（`KawaState.remaining == 0`）。嶺上ツモ和了は除く。嶺上ツモも山を1枚消費する（カンのたびに王牌補充で山が1枚減る）ので、`remaining` は全 Tsumo を数える |
 | `is_houtei` | `bool` | ロン和了 かつ 山が尽きている。槍槓ロンは除く。嶺上ツモ後の打牌へのロンも、山が空なら河底。槍槓のダブロンは両者に槍槓 |
-| `is_rinshan` | `bool` | ツモ和了 かつ 直前が `ankan`/`kakan`/`daiminkan`（`KyokuState.is_chankan_rinshan`） |
+| `is_rinshan` | `bool` | ツモ和了 かつ 直前が `ankan`/`kakan`/`daiminkan`（`KyokuState.after_kan`） |
 | `is_chankan` | `bool` | ロン和了 かつ その和了が加槓に対するロン（`HoraEvent` が直近の `dahai` / `kakan` を `ron_source` として `hora` を挟んでも保持し、それが `kakan` なら True。`hora` の直前イベントを見るわけではないので、槍槓のダブロンでは2人目の和了にも付く。`mjai.replay._build_hora_event`） |
 | `player_wind` / `round_wind` | `str` | `KyokuState.wind(actor)` / `bakaze` |
 | `honba` / `kyotaku` | `int` | `kyotaku` は `start_kyoku.kyotaku` ＋ その局中の `reach_accepted` 件数 |
@@ -78,7 +78,7 @@
 
 事後補正:
 1. **役満の丸め**: riichienv の `HandEvaluator` は `GameRule` を渡す口がなく、国士無双十三面で `han=26`（ダブル役満）を返すことがある。天鳳は32,000（シングル）のため、`is_yakuman` かつ `han > 13` のときに13翻に丸める（数え役満は対象外で、点数計算だけ `min(han, 13)`）。
-2. **9のドラ表示牌の巡回補正**: riichienv は `9X → 1X`（同スート内巡回）を扱えず `9s→E` のように次スートへ進めてしまうため、`_split_nine_indicators()` / `_count_nine_cycling_dora()` で手動補正する。
+2. **9のドラ表示牌**: 以前は riichienv が `9X → 1X`（同スート内巡回）を扱えなかったため手動補正（`_split_nine_indicators()` / `_count_nine_cycling_dora()`）をしていたが、riichienv 0.4.12 以降は不要なので**削除した**。表示牌をそのまま riichienv に渡す。このため 9 のドラ表示牌で 1 が絡む和了では、`outcome_hora_yaku` に「ドラ」（裏ドラ表示牌が 9 なら「裏ドラ」）が載る。役満の手は riichienv が役満の役名だけを返すので、ドラ系の役名は載らない。han / fu / points は補正の有無で変わらない。riichienv が退行して次スートへ循環した場合はカナリアテスト `test_riichienv_nine_indicator_wraps_within_suit_canary` が失敗する。
 3. **裏ドラのゲート**: `ura_indicators` は `ctx.ura_markers` をそのまま渡す（ゲート自体は `HoraEvent` 側の責務なので二重にゲートしない）。
 4. **riichienv 0.4.8〜0.4.12 のバグ回避**: カンがちょうど2つある手で和了牌が二重化し `no_win_shape` になるため、`(len(手牌+和了牌) + 副露全牌数) % 3 == 1` のとき和了牌を手牌から除いて評価する。`evaluate.py` のコメントと、カナリアテスト `test_riichienv_two_kan_double_win_tile_canary`（`pipeline/tests/test_evaluate_kan.py`。riichienv が修正されると失敗する）を参照。
 
@@ -88,7 +88,7 @@
 
 ### 例外の扱い
 
-PyO3 の Rust panic は通常の `Exception` を継承しない経路で飛んでくるため `except Exception` では抜けていく。**`except BaseException` で捕まえる**（`KeyboardInterrupt` / `SystemExit` は再送出）。
+PyO3 の Rust panic は通常の `Exception` を継承しない経路で飛んでくるため `except Exception` では抜けていく。**`except BaseException` で捕まえる**（`KeyboardInterrupt` / `SystemExit` / `GeneratorExit` / `asyncio.CancelledError` は再送出）。
 
 ---
 

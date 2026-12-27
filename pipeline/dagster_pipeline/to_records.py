@@ -21,8 +21,8 @@ from dagster_pipeline.shanten import (
     to_counts,
     ukeire_counts,
 )
-from dagster_pipeline.yaku.conditions import HoraContext
 from dagster_pipeline.yaku import evaluate_hora, to_hora_context, verify_against_deltas
+from dagster_pipeline.yaku.conditions import HoraContext
 
 if TYPE_CHECKING:
     from mjai.replay import HoraEvent
@@ -424,9 +424,7 @@ def game_to_action_records(
 
             is_tenchiho_actor: bool | None = ks.is_tenchiho[actor] if actor is not None else None
             # actor 自身の打牌済み回数（このイベント処理前）+ 1。actor なしのイベントは None
-            actor_junme: int | None = (
-                all_kawa_lengths[actor] + 1 if actor is not None else None
-            )
+            actor_junme: int | None = all_kawa_lengths[actor] + 1 if actor is not None else None
 
             target: int | None = getattr(event, "target", None)
             pai: str | None = getattr(event, "pai", None)

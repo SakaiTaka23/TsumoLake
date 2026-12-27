@@ -113,3 +113,20 @@ def test_hora_empty_month_does_not_warn_about_bronze_placement(tmp_path, monkeyp
     messages = _capture_log(monkeypatch, context)
     assert hora(context).height == 0
     assert not any("処理対象が 0 件" in m for m in messages)
+
+
+def test_games_reads_mjai_json_zst(tmp_path, monkeypatch):
+    """zstd 圧縮の .mjai.json.zst をそのまま読み込める（game_id から拡張子を正しく除去）。"""
+    import zstandard
+
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    out = bronze / f"{GAME_ID}.mjai.json.zst"
+    out.write_bytes(zstandard.ZstdCompressor().compress(FIXTURE.read_bytes()))
+
+    monkeypatch.setenv("TSUMOLAKE_BRONZE_ROOT", str(bronze))
+    monkeypatch.setenv("TSUMOLAKE_QUARANTINE_ROOT", str(tmp_path / "quarantine"))
+
+    df = games(build_asset_context(partition_key="2026-01-01"))
+    assert df.height == 1
+    assert df["game_id"][0] == GAME_ID

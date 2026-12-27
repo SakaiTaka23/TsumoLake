@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 
 import polars as pl
+import zstandard
 
 # dagster を pandera より先にインポートしないと AssetExecutionContext の型チェックが壊れる
 from dagster import AssetExecutionContext, asset
@@ -91,7 +92,7 @@ def _bronze_root(year: str) -> Path:
                 Path(__file__).parent.parent.parent
                 / "lake"
                 / "bronze"
-                / "landing"
+                / "extracted"
                 / "tenhou"
                 / year
             ),  # noqa: E501
@@ -108,9 +109,44 @@ def _quarantine_root() -> Path:
     )
 
 
-def _load_bronze_files(date_str: str, context: AssetExecutionContext):
-    """date_str (YYYYMMDD) に対応する Bronze .mjson ファイルを処理して返す。
+_ZSTD_SUFFIX = ".mjai.json.zst"
+_MJSON_SUFFIX = ".mjson"
 
+
+def _game_id_from_path(path: Path) -> str:
+    name = path.name
+    if name.endswith(_ZSTD_SUFFIX):
+        return name.removesuffix(_ZSTD_SUFFIX)
+    if name.endswith(_MJSON_SUFFIX):
+        return name.removesuffix(_MJSON_SUFFIX)
+    return path.stem
+
+
+def _iter_bronze_files(bronze_root: Path, date_str: str) -> list[Path]:
+    """date_str (YYYYMMDD) に一致する .mjson / .mjai.json.zst を返す。"""
+    paths = [
+        *bronze_root.glob(f"{date_str}*{_MJSON_SUFFIX}"),
+        *bronze_root.glob(f"{date_str}*{_ZSTD_SUFFIX}"),
+    ]
+    return sorted(paths)
+
+
+_ZSTD_DECOMPRESSOR = zstandard.ZstdDecompressor()
+
+
+def _read_bronze_text(path: Path) -> str:
+    """Bronze ファイル（非圧縮 .mjson または zstd 圧縮 .mjai.json.zst）を UTF-8 テキストで読む。"""
+    if path.suffix == ".zst":
+        with path.open("rb") as f:
+            with _ZSTD_DECOMPRESSOR.stream_reader(f) as reader:
+                return reader.read().decode("utf-8")
+    return path.read_text(encoding="utf-8")
+
+
+def _load_bronze_files(date_str: str, context: AssetExecutionContext):
+    """date_str (YYYYMMDD) に対応する Bronze ファイルを処理して返す。
+
+    .mjson（非圧縮）と .mjai.json.zst（zstd 圧縮）の両方に対応する。
     失敗ファイルは quarantine に退避し、context.log に記録する。
     """
     from mjai import parse_mjson_lines
@@ -123,13 +159,18 @@ def _load_bronze_files(date_str: str, context: AssetExecutionContext):
     total = 0
     failed = 0
 
-    for path in sorted(bronze_root.glob(f"{date_str}*.mjson")):
-        game_id = path.stem
+    for path in _iter_bronze_files(bronze_root, date_str):
+        game_id = _game_id_from_path(path)
         year = int(date_str[:4])
         month = int(date_str[4:6])
         total += 1
 
-        raw_lines = path.read_text(encoding="utf-8").splitlines()
+        try:
+            raw_lines = _read_bronze_text(path).splitlines()
+        except Exception:
+            failed += 1
+            context.log.error(f"read failed: {game_id} ({path})\n{traceback.format_exc()}")
+            continue
         good_lines = []
         bad_lines = []
         for raw in raw_lines:

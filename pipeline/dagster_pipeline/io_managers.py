@@ -22,15 +22,17 @@ class ParquetIOManager(ConfigurableIOManager):
     lake_root: str
 
     def _asset_path(self, context: OutputContext | InputContext) -> Path:
-        parts = context.asset_key.path  # e.g. ["silver", "games"]
-        table = "/".join(parts[1:])  # "games"
+        parts = context.asset_key.path  # e.g. ["silver", "games"] or ["silver", "mjsoul_throne", "games"]
+        table = parts[-1]  # "games"
+        meta = getattr(context, "definition_metadata", None)
+        source = meta.get("source", "tenhou") if isinstance(meta, dict) else "tenhou"
         partition_key = context.partition_key  # "2026-01-01" or "2026-01"
 
         date_str = partition_key.replace("-", "")  # "20260101" or "202601"
         year = date_str[:4]
         month = date_str[4:6]
 
-        part_path = f"source=tenhou/year={year}/month={month}"
+        part_path = f"source={source}/year={year}/month={month}"
         return Path(self.lake_root) / "silver" / table / part_path / f"{partition_key}.parquet"
 
     def handle_output(self, context: OutputContext, obj: pl.DataFrame) -> None:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from dagster import AssetExecutionContext, MaterializeResult, asset
 
-from .partitions import tenhou_year_partitions
+from .partitions import mjsoul_throne_year_partitions, tenhou_year_partitions
 
 
 def _lake_root() -> Path:
@@ -17,27 +17,25 @@ def _lake_root() -> Path:
     )
 
 
-def _landing_dir() -> Path:
-    return _lake_root() / "bronze" / "landing" / "tenhou"
+def _landing_dir(source: str = "tenhou") -> Path:
+    return _lake_root() / "bronze" / "landing" / source
 
 
-def _extracted_dir() -> Path:
-    return _lake_root() / "bronze" / "extracted" / "tenhou"
+def _extracted_dir(source: str = "tenhou") -> Path:
+    return _lake_root() / "bronze" / "extracted" / source
 
 
-@asset(
-    partitions_def=tenhou_year_partitions,
-    key_prefix="bronze",
-    group_name="bronze",
-)
-def tenhou_extracted(context: AssetExecutionContext) -> MaterializeResult:
-    """landing の年別 tar (tenhou-houou-{year}.tar) を extracted/tenhou/{year}/ に展開する。"""
-    year = context.partition_key
-    src = _landing_dir() / f"tenhou-houou-{year}.tar"
+def _extract_tar(
+    context: AssetExecutionContext,
+    *,
+    src: Path,
+    extracted_root: Path,
+    year: str,
+    label: str,
+) -> MaterializeResult:
     if not src.is_file():
         raise FileNotFoundError(f"tar ファイルが見つかりません: {src}")
 
-    extracted_root = _extracted_dir()
     extracted_root.mkdir(parents=True, exist_ok=True)
     dst = extracted_root / year
     tmp = extracted_root / f".{year}.tmp"
@@ -65,10 +63,46 @@ def tenhou_extracted(context: AssetExecutionContext) -> MaterializeResult:
         raise
 
     count = sum(1 for p in dst.rglob("*") if p.is_file())
-    context.log.info(f"tenhou_extracted {year}: {count} ファイル展開 ({src} -> {dst})")
+    context.log.info(f"{label} {year}: {count} ファイル展開 ({src} -> {dst})")
     return MaterializeResult(
         metadata={"file_count": count, "source": str(src), "destination": str(dst)}
     )
 
 
-bronze_assets = [tenhou_extracted]
+@asset(
+    partitions_def=tenhou_year_partitions,
+    key_prefix="bronze",
+    group_name="bronze",
+)
+def tenhou_extracted(context: AssetExecutionContext) -> MaterializeResult:
+    """landing の年別 tar (tenhou-houou-{year}.tar) を extracted/tenhou/{year}/ に展開する。"""
+    year = context.partition_key
+    src = _landing_dir("tenhou") / f"tenhou-houou-{year}.tar"
+    return _extract_tar(
+        context,
+        src=src,
+        extracted_root=_extracted_dir("tenhou"),
+        year=year,
+        label="tenhou_extracted",
+    )
+
+
+@asset(
+    partitions_def=mjsoul_throne_year_partitions,
+    key_prefix="bronze",
+    group_name="bronze",
+)
+def mjsoul_throne_extracted(context: AssetExecutionContext) -> MaterializeResult:
+    """landing の年別 tar (majsoul-throne-{year}.tar) を extracted/mjsoul_throne/{year}/ に展開する。"""
+    year = context.partition_key
+    src = _landing_dir("mjsoul") / f"majsoul-throne-{year}.tar"
+    return _extract_tar(
+        context,
+        src=src,
+        extracted_root=_extracted_dir("mjsoul_throne"),
+        year=year,
+        label="mjsoul_throne_extracted",
+    )
+
+
+bronze_assets = [tenhou_extracted, mjsoul_throne_extracted]

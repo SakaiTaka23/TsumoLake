@@ -54,3 +54,12 @@ class TestAssetPathAllTablesHaveMonthSegment:
         assert "year=2026" in str(path)
         assert "month=12" in str(path)
         assert path.name == "2026-12-01.parquet"
+
+    def test_mjsoul_throne_source_metadata_path(self, mgr):
+        """definition_metadata.source により source=mjsoul_throne になる"""
+        ctx = _ctx(["silver", "mjsoul_throne", "games"], "2026-01-01")
+        ctx.definition_metadata = {"source": "mjsoul_throne"}
+        path = mgr._asset_path(ctx)
+        assert path == Path(
+            "/lake/silver/games/source=mjsoul_throne/year=2026/month=01/2026-01-01.parquet"
+        )

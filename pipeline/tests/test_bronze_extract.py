@@ -8,7 +8,7 @@ import pytest
 from dagster import build_asset_context
 from dagster_pipeline import defs
 from dagster_pipeline.assets import _bronze_root
-from dagster_pipeline.bronze import tenhou_extracted
+from dagster_pipeline.bronze import mjsoul_throne_extracted, tenhou_extracted
 
 
 def _make_tar(tar_path: Path, files: dict[str, bytes]) -> None:
@@ -74,3 +74,25 @@ def test_bronze_root_defaults_to_extracted(monkeypatch):
 def test_defs_includes_bronze_extracted_asset():
     asset_keys = [spec.key.path for spec in defs.resolve_all_asset_specs()]
     assert ["bronze", "tenhou_extracted"] in asset_keys
+    assert ["bronze", "mjsoul_throne_extracted"] in asset_keys
+    assert ["silver", "mjsoul_throne", "games"] in asset_keys
+
+
+def test_mjsoul_throne_extracted_flattens_top_level_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("TSUMOLAKE_LAKE_ROOT", str(tmp_path))
+    tar_path = tmp_path / "bronze" / "landing" / "mjsoul" / "majsoul-throne-2026.tar"
+    _make_tar(
+        tar_path,
+        {
+            "majsoul-throne-2026/260101_009fac7b_c497_4c17_9664_0d0b5e52b032.mjai.json.zst": b"m1",
+            "majsoul-throne-2026/260102_017041dc_179e_4165_af79_132a7c4aff37.mjai.json.zst": b"m2",
+        },
+    )
+
+    result = mjsoul_throne_extracted(build_asset_context(partition_key="2026"))
+
+    dst = tmp_path / "bronze" / "extracted" / "mjsoul_throne" / "2026"
+    assert (dst / "260101_009fac7b_c497_4c17_9664_0d0b5e52b032.mjai.json.zst").read_bytes() == b"m1"
+    assert (dst / "260102_017041dc_179e_4165_af79_132a7c4aff37.mjai.json.zst").read_bytes() == b"m2"
+    assert not (dst / "majsoul-throne-2026").exists()
+    assert result.metadata["file_count"] == 2

@@ -130,3 +130,25 @@ def test_games_reads_mjai_json_zst(tmp_path, monkeypatch):
     df = games(build_asset_context(partition_key="2026-01-01"))
     assert df.height == 1
     assert df["game_id"][0] == GAME_ID
+
+
+def test_mjsoul_throne_games_reads_short_date_filename(tmp_path, monkeypatch):
+    """雀魂の YYMMDD_* ファイル名を読み、source/room_id/game_date を正しく設定する。"""
+    import zstandard
+    from dagster_pipeline.assets import mjsoul_throne_games
+
+    mj_game_id = "260115_009fac7b_c497_4c17_9664_0d0b5e52b032"
+    bronze = tmp_path / "bronze"
+    bronze.mkdir()
+    out = bronze / f"{mj_game_id}.mjai.json.zst"
+    out.write_bytes(zstandard.ZstdCompressor().compress(FIXTURE.read_bytes()))
+
+    monkeypatch.setenv("TSUMOLAKE_BRONZE_ROOT", str(bronze))
+    monkeypatch.setenv("TSUMOLAKE_QUARANTINE_ROOT", str(tmp_path / "quarantine"))
+
+    df = mjsoul_throne_games(build_asset_context(partition_key="2026-01-01"))
+    assert df.height == 1
+    assert df["game_id"][0] == mj_game_id
+    assert df["source"][0] == "mjsoul_throne"
+    assert df["room_id"][0] == "throne"
+    assert df["game_date"][0] == "20260115"
